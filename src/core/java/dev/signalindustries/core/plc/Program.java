@@ -37,6 +37,7 @@ public final class Program {
     final boolean[] switches;
     final int timers;
     final int counters;
+    final int pids;
 
     private Program(List<Statement> statements, Parser parser, int size) {
         this.statements = statements;
@@ -49,6 +50,7 @@ public final class Program {
         }
         this.timers = parser.timers;
         this.counters = parser.counters;
+        this.pids = parser.pids;
         this.size = size;
     }
 

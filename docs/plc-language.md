@@ -60,9 +60,12 @@ same. Names may contain letters of any language, digits and `_`.
 | `if … then` `elseif … then` `else` `end` | Runs the first part whose condition is on |
 | `timer full = level > 60000 for 3 s` | On once the condition has been on for 3 seconds without a break |
 | `counter fills = full reset start` | Counts how often the first condition turns on; 0 while the second one is on |
+| `filter smooth = level over 1 s` | Follows a number slowly, see [below](#hold-a-value-pid-and-filter) |
+| `pid flow = smooth to 40000 gain 4` | Moves a number to a target, see [below](#hold-a-value-pid-and-filter) |
 
 - Everything except assignments and `if` stands outside of `if`.
-- A timer can count `ticks`, `s` (20 ticks) or `min`. It turns off as soon as its condition does.
+- Durations are given in `ticks`, `s` (20 ticks) or `min`.
+- A timer turns off as soon as its condition does.
 - Declare a name above the line that uses it.
 
 ## Values
@@ -88,6 +91,67 @@ Signals fit both kinds:
   all other blocks.
 - `pump = on` sends 65535, and `pump = off` sends 0.
 
+## Hold a value: `pid` and `filter`
+
+A pump that is only switched on and off keeps a tank between two levels. A `pid` keeps it at one level,
+even while water is taken out, because it runs the pump just as fast as needed:
+
+```plc
+# White: level of the tank. Blue: the pump that fills it.
+input  level = white
+output pump  = blue
+
+filter smooth = level over 1 s
+pid    flow   = smooth to 40000 gain 4 integral 20 s
+
+pump = flow
+```
+
+`filter` smooths a value that jumps. After a sudden change, about two thirds of it have arrived after the
+given duration.
+
+`pid` compares a value with its target and calculates a result from the difference. The gain is
+required. These settings can follow it in any order, each of them once:
+
+| Setting | Meaning | Without it |
+|---|---|---|
+| `integral 20 s` | Changes the result for as long as there is a difference. A shorter time makes it stronger. | A difference remains |
+| `derivative 1 s` | Brakes while the value changes. A longer time makes it stronger. | No brake |
+| `limit 0 to 30000` | The lowest and highest result | 0 to 65535 |
+| `every 1 s` | How often it calculates | 10 ticks, as often as the sensors measure |
+| `reset stopped` | While this condition is on, the result is the lower limit, and it starts again afterwards | Never |
+
+- The value, the target and the gain can be calculations, so a target can come from an input. Durations
+  and limits are plain numbers.
+- The gain is how strongly the result reacts: with `gain 4`, a difference of 1000 gives 4000.
+- Use a negative gain if a higher result lowers the value, for example for a pump that empties the tank.
+- The result can only be read. To control a machine, assign it to an output.
+
+### Find the settings
+
+1. Start with the gain alone. Raise it until the value moves quickly, but does not swing up and down.
+   While something works against it, such as a loss of water, it stops beside the target.
+2. Add `integral` with a long time, such as `1 min`, and shorten it until the rest of the difference
+   disappears quickly enough. If the value now goes too far or swings, make the time longer again.
+3. If it still goes too far, try a short `derivative`. It reacts to every small jump, so use it together
+   with a `filter`.
+
+This is what the settings do to an empty tank with a target of 40000. At full power, the pump would need 16
+seconds to fill the tank, and 40% of what it can move is lost all the time:
+
+| Settings | Stays within 2% of the target after | Goes too far by |
+|---|---|---|
+| `gain 4` | never; it stays 10% below | 0% |
+| `gain 4 integral 20 s` | 32 s | 0% |
+| `gain 4 integral 10 s` | 20 s | 0.9% |
+| `gain 2 integral 10 s` | 45 s | 7.4% |
+| `gain 4 integral 20 s derivative 1 s` | 27 s | less than 0.1% |
+
+Percentages are parts of the full range.
+
+Leave out `integral` if nothing takes water from the tank. The gain alone then reaches the target exactly.
+With `integral 20 s`, the pump would move 2.7% too much and could not take it back.
+
 ## When a program stops
 
 A division by zero, or a result too large to calculate with, stops the program. The lamp turns red, all
@@ -103,7 +167,7 @@ by it.
 | Length | 8192 characters |
 | Names | 64 |
 | Nesting of `if`, parentheses, `not` and signs | 32 levels |
-| Duration of a timer | 1 tick to 1,000,000,000 ticks |
+| Durations | 1 tick to 1,000,000,000 ticks |
 
 All signals of a dimension share a limited amount of work per tick. If there are too many busy
 controllers, signals, timers and programs all become slower together, but the game does not lag. A
@@ -149,4 +213,16 @@ elseif reset_button then
 end
 pump  = level < 60000 and not broken
 alarm = broken
+```
+
+Hold a tank at a level that another block sends, but only while a switch is on:
+
+```plc
+input  level  = white
+input  wanted = red
+input  switch = green
+output pump   = blue
+
+pid flow = level to wanted gain 4 integral 20 s reset not switch
+pump = flow
 ```

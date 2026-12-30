@@ -179,7 +179,7 @@ sealed interface Expression {
 
         final transient ProgramError error;
 
-        private Fault(ProgramError.Kind kind, Token position) {
+        Fault(ProgramError.Kind kind, Token position) {
             // No stack trace, because collecting it is slow and programs may cause many faults.
             super(kind.name(), null, false, false);
             error = new ProgramError(kind, position.line(), position.column(), List.of());

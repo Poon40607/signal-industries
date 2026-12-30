@@ -46,6 +46,10 @@ class ProgramErrorTest {
             new Mistake("if switch then else else end", 21, Kind.EXPECTED, "end"),
             new Mistake("timer x = switch", 17, Kind.EXPECTED, "for"),
             new Mistake("counter x = switch", 19, Kind.EXPECTED, "reset"),
+            new Mistake("filter x = in for 1 s", 15, Kind.EXPECTED, "over"),
+            new Mistake("pid x = in", 11, Kind.EXPECTED, "to"),
+            new Mistake("pid x = in to 5 integral 1 s", 17, Kind.EXPECTED, "gain"),
+            new Mistake("pid x = in to 5 gain 1 limit 0", 31, Kind.EXPECTED, "to"),
 
             new Mistake("5 = number", 1, Kind.STATEMENT_EXPECTED),
             new Mistake("then", 1, Kind.STATEMENT_EXPECTED),
@@ -67,6 +71,17 @@ class ProgramErrorTest {
             new Mistake("timer x = switch for 0.07 s", 22, Kind.DURATION_INVALID),
             new Mistake("timer x = switch for 1000000001 ticks", 22, Kind.DURATION_INVALID),
 
+            new Mistake("pid 5 = in to 5 gain 1", 5, Kind.NAME_EXPECTED),
+            new Mistake("filter", 7, Kind.NAME_EXPECTED),
+            new Mistake("pid x = in to 5 gain 1 integral 5", 33, Kind.DURATION_EXPECTED),
+            new Mistake("pid x = in to 5 gain 1 every 0 s", 30, Kind.DURATION_INVALID),
+            new Mistake("pid x = in to 5 gain 1 limit 0 to number", 35, Kind.FIXED_NUMBER_EXPECTED),
+            new Mistake("pid x = in to 5 gain 1 limit -on to 5", 31, Kind.FIXED_NUMBER_EXPECTED),
+            new Mistake("pid x = in to 5 gain 1 limit 7 to 7", 30, Kind.LIMITS_INVALID),
+            new Mistake("pid x = in to 5 gain 1 limit 5 to -7", 30, Kind.LIMITS_INVALID),
+            new Mistake("pid x = in to 5 gain 1 every 1 s every 2 s", 34, Kind.SETTING_REPEATED, "every"),
+            new Mistake("pid x = in to 5 gain 1 gain 2", 24, Kind.END_OF_LINE_EXPECTED),
+
             new Mistake("var end = 5", 5, Kind.RESERVED_WORD, "end"),
             new Mistake("var number = 5", 5, Kind.NAME_IN_USE, "number"),
             new Mistake("var NUMBER = 5", 5, Kind.NAME_IN_USE, "number"),
@@ -75,6 +90,8 @@ class ProgramErrorTest {
             new Mistake("speed = 5", 1, Kind.UNKNOWN_NAME, "speed"),
             new Mistake("number = later\nvar later = 1", 10, Kind.UNKNOWN_NAME, "later"),
             new Mistake("timer x = x for 1 s", 11, Kind.UNKNOWN_NAME, "x"),
+            new Mistake("pid x = in to x gain 1", 15, Kind.UNKNOWN_NAME, "x"),
+            new Mistake("pid = 5", 1, Kind.UNKNOWN_NAME, "pid"),
             new Mistake("in = 5", 1, Kind.READ_ONLY, "in"),
             new Mistake("timer x = switch for 1 s x = on", 26, Kind.END_OF_LINE_EXPECTED),
 
@@ -82,6 +99,10 @@ class ProgramErrorTest {
             new Mistake("number = 1 + (switch)", 14, Kind.NUMBER_EXPECTED),
             new Mistake("number = -on", 11, Kind.NUMBER_EXPECTED),
             new Mistake("switch = on < off", 10, Kind.NUMBER_EXPECTED),
+            new Mistake("filter x = switch over 1 s", 12, Kind.NUMBER_EXPECTED),
+            new Mistake("pid x = in to 5 > 3 gain 1", 15, Kind.NUMBER_EXPECTED),
+            new Mistake("pid x = in to 5 gain on", 22, Kind.NUMBER_EXPECTED),
+            new Mistake("pid x = in to 5 gain 1 reset 5", 30, Kind.SWITCH_EXPECTED),
             new Mistake("switch = 5", 10, Kind.SWITCH_EXPECTED),
             new Mistake("switch = switch and number", 21, Kind.SWITCH_EXPECTED),
             new Mistake("switch = not number", 14, Kind.SWITCH_EXPECTED),
@@ -91,6 +112,8 @@ class ProgramErrorTest {
 
             new Mistake("if on then var x = 5 end", 12, Kind.ONLY_OUTSIDE_IF, "var"),
             new Mistake("if on then timer x = on for 1 s end", 12, Kind.ONLY_OUTSIDE_IF, "timer"),
+            new Mistake("if on then pid x = in to 5 gain 1 end", 12, Kind.ONLY_OUTSIDE_IF, "pid"),
+            new Mistake("if on then filter x = in over 1 s end", 12, Kind.ONLY_OUTSIDE_IF, "filter"),
             new Mistake("number = " + "(".repeat(33), 42, Kind.TOO_DEEP, "32"),
             new Mistake("number = " + "-".repeat(33), 42, Kind.TOO_DEEP, "32"),
             new Mistake("switch = " + "not ".repeat(33), 138, Kind.TOO_DEEP, "32"),
@@ -105,9 +128,11 @@ class ProgramErrorTest {
     }
 
     @Test
-    void reportsTimersAndCountersAsReadOnly() {
+    void reportsWhatOnlyTheProgramItselfChangesAsReadOnly() {
         assertEquals(new ProgramError(Kind.READ_ONLY, 2, 1, List.of("x")), errorIn("timer x = on for 1 s\nx = off"));
         assertEquals(new ProgramError(Kind.READ_ONLY, 2, 1, List.of("x")), errorIn("counter x = on reset off\nx = 0"));
+        assertEquals(new ProgramError(Kind.READ_ONLY, 2, 1, List.of("x")), errorIn("filter x = 1 over 1 s\nx = 0"));
+        assertEquals(new ProgramError(Kind.READ_ONLY, 2, 1, List.of("x")), errorIn("pid x = 1 to 2 gain 1\nx = 0"));
     }
 
     @Test

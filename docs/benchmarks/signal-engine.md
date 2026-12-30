@@ -215,30 +215,36 @@ the limit per tick protects the game only if it does.
 
 Each program runs in 1, 100 or 1,000 controllers of one engine. Each controller has six cables, like the
 block. None of the programs ever settles, so they scan in every step. "Longest" programs fill the
-limit of 8,192 characters with one kind of statement. All of this ran twice in one JVM, on the machine
+limit of 8,192 characters with one kind of statement. "Most names" programs have as many of a statement
+as the limit of 64 names allows, and each PID calculates in every scan with all its parts. All of this ran twice in one JVM, on the machine
 described above. The table shows the second round.
 
 | Program | Work per scan | One controller | 100 controllers | 1,000 controllers | Time per unit |
 |---|---|---|---|---|---|
-| Typical, 15 lines | 40 | 0.4 µs | 51 µs, 1 tick | 0.9 ms, 4 ticks | 10 to 23 ns |
-| Longest, sums | 853 | 21 µs | 2.2 ms, 9 ticks | 22.1 ms, 84 ticks | 25 to 26 ns |
-| Longest, conditions | 512 | 8.1 µs | 0.8 ms, 5 ticks | 8.7 ms, 50 ticks | 16 to 17 ns |
-| Longest, short lines | 767 | 13 µs | 1.3 ms, 8 ticks | 13.8 ms, 72 ticks | 17 to 18 ns |
-| Longest, `mod` | 5,187 | 118 µs | 12.3 ms, 50 ticks | 126 ms, 500 ticks | 23 to 24 ns |
+| Typical, 15 lines | 40 | 0.4 µs | 47 µs, 1 tick | 1.0 ms, 4 ticks | 10 to 25 ns |
+| Longest, sums | 853 | 21 µs | 2.2 ms, 9 ticks | 21.6 ms, 84 ticks | 25 to 26 ns |
+| Longest, conditions | 512 | 8.4 µs | 0.9 ms, 5 ticks | 8.6 ms, 50 ticks | 16 to 17 ns |
+| Longest, short lines | 767 | 13 µs | 1.4 ms, 8 ticks | 14.0 ms, 72 ticks | 17 to 18 ns |
+| Longest, `mod` | 5,187 | 122 µs | 13.0 ms, 50 ticks | 129 ms, 500 ticks | 23 to 25 ns |
+| Most names, `pid` | 134 | 1.4 µs | 0.12 ms, 2 ticks | 1.6 ms, 14 ticks | 9 to 12 ns |
+| Most names, `filter` | 56 | 0.7 µs | 63 µs, 1 tick | 0.7 ms, 6 ticks | 11 to 13 ns |
 
 The times are medians for one complete step. "Ticks" is the number of ticks over which the step is
 spread.
 
 - 100 busy controllers with typical programs run at full speed. With 1,000, each of them scans only
   every fourth tick, and all signals of the dimension slow down with them.
-- A tick that is full of programs has a median of 0.16 to 0.32 ms, whatever they calculate. In both rounds
-  together, a unit took 10 to 33 ns. Splitting the large factory takes about 22 ns per
+- A tick that is full of programs has a median of 0.11 to 0.31 ms, whatever they calculate. In both rounds
+  together, a unit took 9 to 31 ns. Splitting the large factory takes about 22 ns per
   unit: 190 µs for 8,461 units.
 - `mod` is charged for 50 words. Before that, the same program took more than 220 ns per unit.
-- Checking and compiling the longest programs takes 0.4 to 1.1 ms. A player can ask for that twice per
+- `pid` and `filter` cost no more per word than other statements, so they need no weight of their own.
+- Checking and compiling the longest programs takes 0.4 to 1.0 ms. A player can ask for that twice per
   second.
-- Single ticks took far longer than the median, up to 39 ms in the second round. A game tick has 50 ms.
-  As for the engine, the cause is not known.
+- Single ticks took far longer than the median, up to 46 ms. The garbage collector log of this run has 24
+  pauses of similar lengths, up to 49 ms. This benchmark stores the time of every step, millions of them, and
+  the collector has to copy them. The game does not do that. The log was not compared for the
+  measurements of the engine above.
 
 <details>
 <summary>Complete output</summary>
@@ -247,37 +253,49 @@ spread.
 OpenJDK 64-Bit Server VM, Java 21.0.13.1, Windows 11, 6 processors; at most 10000 units of work per tick
 
 program                 chars   size controllers  ticks     step us    tick p50    tick p99    max tick  ns/unit  compile us
-typical                   331    125           1      1         0.4         0.4         0.8     15354.2     10.0        97.7
-typical                   331    125         100      1        47.2        47.2       157.0      3074.3     11.8        45.5
-typical                   331    125        1000      4      1305.5       322.4       971.7      2091.5     32.6        34.3
-longest, sums            8192   6818           1      1        20.5        20.5        50.1      2534.3     24.0      1075.6
-longest, sums            8192   6818         100      9      2009.1       237.2       427.2       719.2     23.6       693.2
-longest, sums            8192   6818        1000     84     20856.1       240.2       430.8       959.1     24.5       718.2
-longest, conditions      8187   4093           1      1         8.0         8.0        12.4       749.0     15.6       495.7
-longest, conditions      8187   4093         100      5       822.4       162.8       317.0       791.2     16.1       440.2
-longest, conditions      8187   4093        1000     50      8647.8       166.9       314.2       522.1     16.9       449.3
-longest, short lines     8189   6132           1      1        13.6        13.6        22.5       432.9     17.7       662.6
-longest, short lines     8189   6132         100      8      1313.6       181.6       324.7       484.1     17.1       704.6
-longest, short lines     8189   6132        1000     72     13739.2       185.7       346.9      1026.8     17.9       711.6
-longest, mod             8185  41495           1      1       117.9       117.9       236.0       647.2     22.7       447.6
-longest, mod             8185  41495         100     50     12482.5       236.1       436.8      1227.2     24.1       444.5
-longest, mod             8185  41495        1000    500    125685.7       237.3       424.9       707.9     24.2       444.0
+typical                   331    125           1      1         0.4         0.4         0.9     21845.4     10.0       128.3
+typical                   331    125         100      1        50.6        50.6       112.5       293.6     12.7        47.7
+typical                   331    125        1000      6      1249.5       312.1      1216.1     17211.6     31.2        40.4
+longest, sums            8192   6818           1      1        19.9        19.9        29.2       274.7     23.3       993.3
+longest, sums            8192   6818         100      9      1978.2       233.4       354.2       565.3     23.2       696.5
+longest, sums            8192   6818        1000     84     20255.4       236.4       355.4       755.1     23.7       696.8
+longest, conditions      8187   4093           1      1         8.2         8.2        11.4       422.8     16.0       676.8
+longest, conditions      8187   4093         100      5       821.5       163.2       257.3      1219.3     16.0       448.1
+longest, conditions      8187   4093        1000     50      8505.2       166.3       285.4       608.2     16.6       442.9
+longest, short lines     8189   6132           1      1        13.5        13.5        38.4       839.1     17.6       671.3
+longest, short lines     8189   6132         100      8      1351.6       184.6       344.6       607.9     17.6       708.4
+longest, short lines     8189   6132        1000     72     13778.1       186.8       353.9      2878.2     18.0       679.4
+longest, mod             8185  41495           1      1       122.9       122.9       383.0      8760.4     23.7       461.5
+longest, mod             8185  41495         100     50     12691.0       242.7       556.2     10692.0     24.5       454.8
+longest, mod             8185  41495        1000    500    124912.8       238.8       359.4       499.3     24.1       447.5
+most names, pid          3924   1067           1      1         1.4         1.4         1.6      9688.9     10.4       143.2
+most names, pid          3924   1067         100      2       123.5        91.6       151.6       897.7      9.2       108.3
+most names, pid          3924   1067        1000     14      1503.2       111.1       200.0       688.7     11.2       106.4
+most names, filter       1382    447           1      1         0.7         0.7         0.8       531.7     12.5        49.2
+most names, filter       1382    447         100      1        63.2        63.2       146.9     14974.6     11.3        45.8
+most names, filter       1382    447        1000      6       705.8       123.8       217.6       485.0     12.6        46.3
 
-typical                   331    125           1      1         0.4         0.4         0.7     39014.1     10.0        14.2
-typical                   331    125         100      1        50.7        50.7       125.9       515.0     12.7        15.7
-typical                   331    125        1000      4       923.7       227.0       793.7     14994.9     23.1        13.5
-longest, sums            8192   6818           1      1        21.1        21.1        49.5      1877.7     24.7       740.7
-longest, sums            8192   6818         100      9      2150.5       253.4       416.2       804.6     25.2       733.7
-longest, sums            8192   6818        1000     84     22063.5       255.2       415.1       795.9     25.9       787.5
-longest, conditions      8187   4093           1      1         8.1         8.1        11.0       271.4     15.8       435.9
-longest, conditions      8187   4093         100      5       829.0       163.9       323.3       931.9     16.2       445.8
-longest, conditions      8187   4093        1000     50      8658.4       167.2       294.4       785.2     16.9       452.6
-longest, short lines     8189   6132           1      1        13.0        13.0        20.4       262.0     16.9       652.0
-longest, short lines     8189   6132         100      8      1326.2       183.2       314.5       826.7     17.3       659.1
-longest, short lines     8189   6132        1000     72     13795.2       186.0       368.9      1377.9     18.0       730.9
-longest, mod             8185  41495           1      1       117.8       117.8       231.6     24458.0     22.7       451.9
-longest, mod             8185  41495         100     50     12297.7       235.8       378.9       658.8     23.7       448.9
-longest, mod             8185  41495        1000    500    126317.3       239.5       524.2      3476.7     24.4       446.5
+typical                   331    125           1      1         0.4         0.4         0.8     45511.4     10.0        15.3
+typical                   331    125         100      1        47.0        47.0       108.8     37464.7     11.8        13.4
+typical                   331    125        1000      4      1011.1       251.4       805.6      1192.4     25.3        13.1
+longest, sums            8192   6818           1      1        21.0        21.0        36.9       364.7     24.6       749.3
+longest, sums            8192   6818         100      9      2203.8       256.5       456.6     17265.9     25.8       735.1
+longest, sums            8192   6818        1000     84     21626.9       254.9       427.6      1374.8     25.4       742.5
+longest, conditions      8187   4093           1      1         8.4         8.4        25.8     23307.9     16.4       434.7
+longest, conditions      8187   4093         100      5       875.0       171.3       415.5      3987.7     17.1       434.9
+longest, conditions      8187   4093        1000     50      8592.9       166.8       338.0      1046.6     16.8       443.2
+longest, short lines     8189   6132           1      1        13.0        13.0        28.3       712.9     16.9       694.4
+longest, short lines     8189   6132         100      8      1412.1       193.9       442.2      6930.7     18.4       692.5
+longest, short lines     8189   6132        1000     72     13973.7       185.1       353.4       892.7     18.2       665.1
+longest, mod             8185  41495           1      1       121.5       121.5       237.9       611.6     23.4       448.9
+longest, mod             8185  41495         100     50     12957.4       245.4       602.1     18078.5     25.0       446.5
+longest, mod             8185  41495        1000    500    128647.5       244.0       450.0      1793.9     24.8       459.8
+most names, pid          3924   1067           1      1         1.4         1.4         1.7       808.1     10.4       106.7
+most names, pid          3924   1067         100      2       124.5        92.1       144.3       660.1      9.3       123.5
+most names, pid          3924   1067        1000     14      1565.1       115.2       271.5     36407.8     11.7       115.1
+most names, filter       1382    447           1      1         0.7         0.7         0.8     42502.3     12.5        45.6
+most names, filter       1382    447         100      1        62.8        62.8       157.5     17756.2     11.2        45.3
+most names, filter       1382    447        1000      6       708.9       123.0       240.7       460.2     12.7        46.2
 ```
 
 </details>

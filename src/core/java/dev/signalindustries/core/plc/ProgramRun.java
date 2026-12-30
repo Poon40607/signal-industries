@@ -16,7 +16,7 @@ public final class ProgramRun {
 
     private final Program program;
 
-    /** Inputs, outputs, number variables and counts. */
+    /** Inputs, outputs, number variables, counts, and the results of filters and PID controllers. */
     final double[] numbers;
     /** Switch variables and the results of timers. */
     final boolean[] switches;
@@ -24,6 +24,12 @@ public final class ProgramRun {
     final int[] timers;
     /** Whether the condition of each counter was on in the last scan. */
     final boolean[] counters;
+    /** The integral part of each PID controller, in units of its result. */
+    final double[] integrals;
+    /** The last value that each PID controller with a derivative part has seen. Not a number before that. */
+    final double[] lastValues;
+    /** How many scans each PID controller waits until it calculates again. 0 if it is at rest. */
+    final int[] waits;
 
     private final double[] numbersBefore;
     private final boolean[] switchesBefore;
@@ -39,6 +45,10 @@ public final class ProgramRun {
         this.timers = new int[program.timers];
         Arrays.fill(timers, TIMER_OFF);
         this.counters = new boolean[program.counters];
+        this.integrals = new double[program.pids];
+        this.lastValues = new double[program.pids];
+        Arrays.fill(lastValues, Double.NaN);
+        this.waits = new int[program.pids];
         this.numbersBefore = new double[numbers.length];
         this.switchesBefore = new boolean[switches.length];
         this.timersBefore = new int[timers.length];
@@ -67,7 +77,7 @@ public final class ProgramRun {
             Statement.runAll(program.statements, this);
             // The counters are left out: if only they have changed, they do not change again.
             settled = Arrays.equals(numbers, numbersBefore) && Arrays.equals(switches, switchesBefore)
-                && Arrays.equals(timers, timersBefore);
+                && Arrays.equals(timers, timersBefore) && Arrays.stream(waits).allMatch(wait -> wait == 0);
         } catch (Expression.Fault e) {
             fault = e.error;
             settled = true;

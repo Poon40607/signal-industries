@@ -75,7 +75,18 @@ public final class ProgramBenchmark {
         // The largest number that can be written, so that the processor needs many steps for the remainder.
         programs.put("longest, mod", longest("var a = 0\nvar b = 1\nvar c = 1\n" + "c=c*1000000000\n".repeat(33),
             "a=c mod 3\n", "b=0-b\nc=1\n"));
+        programs.put("most names, pid", mostNames("pid", "=a to b gain b every 1 tick integral 1 s derivative 1 s\n"));
+        programs.put("most names, filter", mostNames("filter", "=a over 1 s\n"));
         return programs;
+    }
+
+    /** These statements need a name each, so a program can have only a limited number of them. */
+    private static String mostNames(String statement, String rest) {
+        StringBuilder source = new StringBuilder("var a = 1\nvar b = 2\n");
+        for (int i = source.toString().split("\n").length; i < Program.MAX_NAMES; i++) {
+            source.append(statement).append(" x").append(i).append(rest);
+        }
+        return source.append("a=0-a\n").toString();
     }
 
     private static String longest(String start, String line, String end) {

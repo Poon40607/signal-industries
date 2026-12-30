@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /** The examples in docs/plc-language.md must work, because players copy them. */
@@ -22,7 +23,7 @@ class LanguageGuideTest {
     LanguageGuideTest() throws IOException, ProgramException {
         String guide = Files.readString(Path.of("docs/plc-language.md"));
         List<String> sources = EXAMPLE.matcher(guide).results().map((MatchResult match) -> match.group(1)).toList();
-        assertEquals(4, sources.size());
+        assertEquals(6, sources.size());
         examples = new ArrayList<>();
         for (String source : sources) {
             examples.add(Program.compile(source).start());
@@ -39,8 +40,13 @@ class LanguageGuideTest {
     }
 
     @Test
+    void holdsATankAtOneLevel() {
+        assertEquals(40_000, levelAfterFourMinutes(examples.get(1)), 50);
+    }
+
+    @Test
     void blinksOncePerSecond() {
-        ProgramRun run = examples.get(1);
+        ProgramRun run = examples.get(2);
         for (int tick = 1; tick <= 60; tick++) {
             assertEquals(tick % 20 < 10 ? 65_535 : 0, output(run, 0), "tick " + tick);
         }
@@ -48,7 +54,7 @@ class LanguageGuideTest {
 
     @Test
     void aButtonSwitchesOnAndOff() {
-        ProgramRun run = examples.get(2);
+        ProgramRun run = examples.get(3);
         assertEquals(65_535, output(run, 0, 65_535));
         assertEquals(65_535, output(run, 0, 65_535));
         assertEquals(65_535, output(run, 0, 0));
@@ -58,7 +64,7 @@ class LanguageGuideTest {
 
     @Test
     void raisesAnAlarmWhenThePumpRunsForTooLong() {
-        ProgramRun run = examples.get(3);
+        ProgramRun run = examples.get(4);
         int ticks = 0;
         while (output(run, 1, 1000, 0) == 0) {
             ticks++;
@@ -69,6 +75,29 @@ class LanguageGuideTest {
         assertEquals(0, output(run, 0, 1000, 0), "pump");
         assertEquals(65_535, output(run, 0, 1000, 65_535), "pump after a reset");
         assertEquals(0, output(run, 1, 1000, 0), "alarm after a reset");
+    }
+
+    @Test
+    void holdsTheWantedLevelWhileTheSwitchIsOn() {
+        ProgramRun run = examples.get(5);
+        assertEquals(0, output(run, 0, 0, 25_000, 0));
+        assertEquals(25_000, levelAfterFourMinutes(run, 25_000, 65_535), 50);
+        assertTrue(output(run, 0, 25_000, 25_000, 65_535) > 0);
+        assertEquals(0, output(run, 0, 0, 25_000, 0));
+    }
+
+    /**
+     * A pump that needs 16 seconds to fill the tank, while 40% of what it can move is taken.
+     *
+     * @param others the inputs after the level
+     */
+    private static double levelAfterFourMinutes(ProgramRun run, int... others) {
+        double level = 0;
+        for (int tick = 0; tick < 4 * 60 * 20; tick++) {
+            int[] inputs = IntStream.concat(IntStream.of((int) level), IntStream.of(others)).toArray();
+            level = Math.clamp(level + (output(run, 0, inputs) - 0.4 * 65_535) / (16 * 20), 0, 65_535);
+        }
+        return level;
     }
 
     private static int output(ProgramRun run, int output, int... inputs) {

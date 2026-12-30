@@ -59,6 +59,10 @@ public final class ControllerGameTest implements FabricGameTest {
     private static final BlockPos CONTROLLER = new BlockPos(3, 2, 3);
     private static final BlockPos WEST = CONTROLLER.west();
     private static final BlockPos EAST = CONTROLLER.east();
+    /** The pump moves water from SUPPLY to TANK. */
+    private static final BlockPos SUPPLY = new BlockPos(2, 2, 3);
+    private static final BlockPos PUMP = SUPPLY.east();
+    private static final BlockPos TANK = PUMP.east();
     /** Includes the time that a program waits before its first scan. */
     private static final int SETTLE_TICKS = 16;
 
@@ -69,16 +73,7 @@ public final class ControllerGameTest implements FabricGameTest {
     /** The complete chain: the level of a tank, a program, a pump. */
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
     public void aProgramKeepsATankBetweenTwoLevels(GameTestHelper helper) {
-        BlockPos supply = new BlockPos(2, 2, 3);
-        BlockPos pump = supply.east();
-        BlockPos tank = pump.east();
-        helper.setBlock(supply, ModBlocks.FLUID_TANK);
-        helper.setBlock(tank, ModBlocks.FLUID_TANK);
-        move(helper, supply, FluidTankBlockEntity.CAPACITY);
-        helper.setBlock(pump, ModBlocks.WATER_PUMP.defaultBlockState()
-            .setValue(WaterPumpBlock.FACING, Direction.EAST).setValue(SignalDeviceBlock.CHANNEL, DyeColor.BLUE));
-        helper.setBlock(tank.above(), ModBlocks.SIGNAL_CABLE);
-        place(helper, pump.above(), """
+        placeTankControl(helper, FluidTankBlockEntity.CAPACITY, 0, """
             input  level = white
             output pump  = blue
             if level < 10000 then
@@ -88,18 +83,39 @@ public final class ControllerGameTest implements FabricGameTest {
             end""");
         long capacity = FluidTankBlockEntity.CAPACITY;
         helper.startSequence()
-            .thenWaitUntil(() -> helper.assertTrue(amount(helper, tank) > capacity * 20_000 / 65_535, "still filling"))
+            .thenWaitUntil(() -> helper.assertTrue(amount(helper, TANK) > capacity * 20_000 / 65_535, "still filling"))
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
-                helper.assertBlockProperty(pump, WaterPumpBlock.RUNNING, false);
-                helper.assertTrue(amount(helper, tank) < capacity * 23_000 / 65_535, "the pump stopped too late");
+                helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, false);
+                helper.assertTrue(amount(helper, TANK) < capacity * 23_000 / 65_535, "the pump stopped too late");
             })
             // Between the two levels nothing happens.
-            .thenExecute(() -> move(helper, tank, -capacity / 10))
-            .thenExecuteFor(20, () -> helper.assertBlockProperty(pump, WaterPumpBlock.RUNNING, false))
-            .thenExecute(() -> move(helper, tank, -capacity / 10))
+            .thenExecute(() -> move(helper, TANK, -capacity / 10))
+            .thenExecuteFor(20, () -> helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, false))
+            .thenExecute(() -> move(helper, TANK, -capacity / 10))
             .thenIdle(SETTLE_TICKS)
-            .thenExecute(() -> helper.assertBlockProperty(pump, WaterPumpBlock.RUNNING, true))
+            .thenExecute(() -> helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, true))
+            .thenSucceed();
+    }
+
+    /** The flow of the pump has to become equal to what is taken, although nothing measures that. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 2600)
+    public void aProgramHoldsALevelWhileWaterIsTaken(GameTestHelper helper) {
+        long capacity = FluidTankBlockEntity.CAPACITY;
+        long target = capacity * 40_000 / 65_535;
+        placeTankControl(helper, capacity / 2, capacity / 2, """
+            input  level = white
+            output pump  = blue
+            filter smooth = level over 1 s
+            pid    flow   = smooth to 40000 gain 4 integral 20 s
+            pump = flow""");
+        helper.startSequence()
+            .thenExecuteFor(1000, () -> moveBack(helper, 40))
+            .thenExecute(() -> assertClose(helper, amount(helper, TANK), target, capacity / 200))
+            .thenExecuteFor(100, () -> moveBack(helper, 80))
+            .thenExecute(() -> helper.assertTrue(amount(helper, TANK) < target - capacity / 50, "nothing disturbed the level"))
+            .thenExecuteFor(1000, () -> moveBack(helper, 80))
+            .thenExecute(() -> assertClose(helper, amount(helper, TANK), target, capacity / 200))
             .thenSucceed();
     }
 
@@ -436,6 +452,30 @@ public final class ControllerGameTest implements FabricGameTest {
             helper.assertValueEqual(Channels.NAMES.get(dye.getId()), dye.getName(), "name of channel " + dye.getId());
         }
         helper.succeed();
+    }
+
+    /** The program sees the level of the tank on white and controls the pump on blue. */
+    private static void placeTankControl(GameTestHelper helper, long supply, long tank, String program) {
+        helper.setBlock(SUPPLY, ModBlocks.FLUID_TANK);
+        helper.setBlock(TANK, ModBlocks.FLUID_TANK);
+        move(helper, SUPPLY, supply);
+        move(helper, TANK, tank);
+        helper.setBlock(PUMP, ModBlocks.WATER_PUMP.defaultBlockState()
+            .setValue(WaterPumpBlock.FACING, Direction.EAST).setValue(SignalDeviceBlock.CHANNEL, DyeColor.BLUE));
+        helper.setBlock(TANK.above(), ModBlocks.SIGNAL_CABLE);
+        place(helper, PUMP.above(), program);
+    }
+
+    /** Takes water from the tank for one tick, in percent of what the pump can move. The supply never runs out. */
+    private static void moveBack(GameTestHelper helper, int percent) {
+        long amount = WaterPumpBlock.MAX_DROPLETS_PER_TICK * percent / 100;
+        move(helper, TANK, -amount);
+        move(helper, SUPPLY, amount);
+    }
+
+    private static void assertClose(GameTestHelper helper, long actual, long expected, long tolerance) {
+        helper.assertTrue(Math.abs(actual - expected) <= tolerance,
+            "expected about " + expected + " droplets, but there are " + actual);
     }
 
     private static void place(GameTestHelper helper, BlockPos pos, String program) {

@@ -9,11 +9,52 @@ Last updated: 2026-12-30
 | M003 Physical cables and device ports | done, with the limitations below |
 | M004 Sensors and water pump | done, with the limitations below |
 | M005 PLC language and runtime | done, with the limitations below |
-| M006 PID controller | not started |
+| M006 PID controller | done, with the limitations below |
 | M007 SCADA interface | not started |
 | M008 Fault handling and persistence | not started |
 | M009 Multiplayer validation | not started |
 | M010 Performance profiling and release preparation | not started |
+
+The electric motor from the brief belongs to no milestone yet. The project owner decided to build it later,
+on its own.
+
+## M006: what was built
+
+Two new statements of the language: `pid` holds a value at a target, and `filter` smooths a sensor. The
+project owner chose the language over a block of its own. The [guide](docs/plc-language.md#hold-a-value-pid-and-filter)
+explains them and how to find the settings, and [ADR 10](docs/adr/0010-pid-control.md) has the formulas and
+reasons. The block, the screen, the packet and the saved data did not change.
+
+| Requirement | Where it is tested |
+|---|---|
+| Proportional, integral and derivative part, each with exact values | `PidControlTest` |
+| Sampling interval, limits, windup, reset, negative gain, filter | `PidControlTest` |
+| A simulated tank: what the gain alone cannot do, disturbances, overshoot | `PidControlTest` |
+| Every mistake is found, with its place; faults while running | `ProgramErrorTest`, `PidControlTest` |
+| The new words can still be names, so older programs keep working | `PidControlTest` |
+| Any text gives a program or an error; sleeping changes no result | `RandomProgramTest` |
+| The examples in the guide work | `LanguageGuideTest` |
+| A real tank keeps its level while 40% and then 80% of the pump's flow is taken | `ControllerGameTest` |
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 385 unit tests, 67 game tests |
+| 69 bugs seeded on purpose in copies of the language, 37 of them in the new parts | all caught, after the fix below |
+| 3 bugs seeded in the language of a real server | all caught by the test with the real tank |
+| Real client, driven by a temporary script | typing a program, three new mistakes, saving, holding a level, a disturbance, reloading, and English and Thai text work |
+| `runDatagen` run again | identical output |
+| The client script of M005 run again | all 39 checks pass |
+| Time that the statements take | 9 to 13 ns per unit of work, no more than others; see [the benchmark](docs/benchmarks/signal-engine.md#programs) |
+
+Problems found:
+
+- If one step of the integral would have crossed the limit, the whole step was skipped, and the result
+  stayed below its limit. A seeded bug that no test caught led to this. The integral now fills up exactly
+  to the limit.
+- No test noticed a controller that sleeps while a derivative is still acting. There is one now.
+- In the real client, a tank from which nobody took water ended 1.5 to 2.2% too high, because the pump cannot
+  take back what the integral did too much. The simulation shows the same, so this is not a mistake of
+  the mod. The guide now says when to leave the integral out.
 
 ## M005: what was built
 
@@ -205,7 +246,12 @@ The client script was a throwaway and is not in the repository.
 ## Known limitations
 
 - Programs cannot tell a missing signal from the value 0, until M008.
-- Variables, timers and counters start again when the chunk of a controller is loaded, until M008.
+- Variables, timers, counters, filters and PID controllers start again when the chunk of a controller is
+  loaded, until M008. A tank then needs some time to find its level again.
+- PID settings have to be found by trying. There is no automatic tuning, no graph of the values (M007), and no
+  switch to manual control (M007).
+- When the server is overloaded, signals slow down but pumps do not, so a control loop can start to swing.
+  That has not been measured.
 - The editor marks only the first mistake. It has no undo, no colors for words, and cannot save a draft
   with a mistake.
 - If someone else changes the program while the editor is open, there is no merging.
@@ -230,8 +276,9 @@ The client script was a throwaway and is not in the repository.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
 
-## Before starting M006
+## Before starting M007
 
-- Decide whether the PID controller is a block of its own, a function of the language, or both. New words
-  of the language can no longer be names in old programs (ADR 8).
-- Decide how its settings are edited. The screen and the checked packet of M005 can serve as a model.
+- Decide what the SCADA interface shows and controls, and from where: a block with a screen, an item, or
+  both.
+- Decide how it finds devices. Programs address them by color only, and channels have no names in the world.
+- Decide who may use manual overrides, and what happens to a program while one is active.

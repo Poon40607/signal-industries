@@ -5,8 +5,10 @@ import dev.signalindustries.core.plc.Expression.OfNumber;
 import dev.signalindustries.core.plc.Expression.OfSwitch;
 import dev.signalindustries.core.plc.Expression.Operator;
 import dev.signalindustries.core.plc.ProgramError.Kind;
+import dev.signalindustries.core.signal.AnalogSignal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,8 +30,12 @@ final class Parser {
     private static final Map<String, Integer> TICKS_PER_UNIT = Map.of(
         "tick", 1, "ticks", 1, "s", 20, "min", 20 * 60);
     private static final double MAX_DURATION = 1_000_000_000;
+    /** What can follow the gain of a "pid". */
+    private static final Set<String> PID_SETTINGS = Set.of("integral", "derivative", "limit", "every", "reset");
+    /** Half a second. The sensors measure as often. */
+    private static final int DEFAULT_PID_INTERVAL = 10;
 
-    private enum SymbolKind { INPUT, OUTPUT, NUMBER, SWITCH, TIMER, COUNTER }
+    private enum SymbolKind { INPUT, OUTPUT, NUMBER, SWITCH, TIMER, COUNTER, FILTER, PID }
 
     /** @param slot in {@link #numbers} or {@link #switches}, depending on the kind */
     private record Symbol(SymbolKind kind, int slot) {
@@ -49,6 +55,7 @@ final class Parser {
     final List<Boolean> switches = new ArrayList<>();
     int timers;
     int counters;
+    int pids;
 
     Parser(List<Token> tokens) {
         this.tokens = tokens;
@@ -96,8 +103,25 @@ final class Parser {
             case "timer" -> statements.add(timer(first));
             case "counter" -> statements.add(counter(first));
             case "if" -> statements.add(ifStatement(first));
-            default -> statements.add(assignment(first));
+            default -> statements.add(laterStatement(first));
         }
+    }
+
+    /**
+     * Reads the statements that were added after the first version of the language. Their words are not
+     * reserved, because older programs may use them as names. They stand only where older programs could
+     * not have a word.
+     */
+    private Statement laterStatement(Token first) throws ProgramException {
+        if (peek().kind() != Token.Kind.SYMBOL) {
+            if (first.is("filter")) {
+                return filter(first);
+            }
+            if (first.is("pid")) {
+                return pid(first);
+            }
+        }
+        return assignment(first);
     }
 
     private void connection(Token first, SymbolKind kind, List<Program.Connection> connections) throws ProgramException {
@@ -143,6 +167,68 @@ final class Parser {
         expect("reset");
         OfSwitch reset = condition();
         return new Statement.Counter(counters++, declareNumber(name, SymbolKind.COUNTER, 0), condition, reset);
+    }
+
+    private Statement filter(Token first) throws ProgramException {
+        Token name = newName(first);
+        OfNumber value = number();
+        expect("over");
+        int duration = duration();
+        return new Statement.Filter(declareNumber(name, SymbolKind.FILTER, Double.NaN), value, duration, name);
+    }
+
+    private Statement pid(Token first) throws ProgramException {
+        Token name = newName(first);
+        OfNumber value = number();
+        expect("to");
+        OfNumber target = number();
+        expect("gain");
+        OfNumber gain = number();
+
+        int integral = Statement.Pid.OFF;
+        int derivative = Statement.Pid.OFF;
+        double lower = AnalogSignal.MIN_VALUE;
+        double upper = AnalogSignal.MAX_VALUE;
+        int interval = DEFAULT_PID_INTERVAL;
+        OfSwitch reset = new Expression.SwitchConstant(false);
+        Set<String> used = new HashSet<>();
+        while (PID_SETTINGS.contains(peek().text())) {
+            Token setting = advance();
+            if (!used.add(setting.text())) {
+                throw new ProgramException(Kind.SETTING_REPEATED, setting, setting.text());
+            }
+            switch (setting.text()) {
+                case "integral" -> integral = duration();
+                case "derivative" -> derivative = duration();
+                case "every" -> interval = duration();
+                case "reset" -> reset = condition();
+                default -> {
+                    Token start = peek();
+                    lower = fixedNumber();
+                    expect("to");
+                    upper = fixedNumber();
+                    if (lower >= upper) {
+                        throw new ProgramException(Kind.LIMITS_INVALID, start);
+                    }
+                }
+            }
+        }
+        return new Statement.Pid(pids++, declareNumber(name, SymbolKind.PID, 0), value, target, gain,
+            integral, derivative, lower, upper, interval, reset, name);
+    }
+
+    private OfNumber number() throws ProgramException {
+        Token start = peek();
+        return asNumber(expression(), start);
+    }
+
+    private double fixedNumber() throws ProgramException {
+        boolean negative = accept("-");
+        Token number = advance();
+        if (number.kind() != Token.Kind.NUMBER) {
+            throw new ProgramException(Kind.FIXED_NUMBER_EXPECTED, number);
+        }
+        return negative ? -number.number() : number.number();
     }
 
     private int duration() throws ProgramException {
@@ -330,7 +416,7 @@ final class Parser {
         Symbol symbol = lookUp(token);
         return switch (symbol.kind) {
             case INPUT, OUTPUT -> new Expression.Signal(symbol.slot);
-            case NUMBER, COUNTER -> new Expression.NumberVariable(symbol.slot);
+            case NUMBER, COUNTER, FILTER, PID -> new Expression.NumberVariable(symbol.slot);
             case SWITCH, TIMER -> new Expression.SwitchVariable(symbol.slot);
         };
     }

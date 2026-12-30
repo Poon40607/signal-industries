@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.signalindustries.core.signal.AnalogSignal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Timeout;
 class RandomProgramTest {
     private static final List<String> PIECES = List.of("input", "output", "var", "timer", "counter", "for", "reset", "if",
         "then", "elseif", "else", "end", "and", "or", "not", "mod", "on", "off", "=", "==", "!=", "<", "<=", ">", ">=",
+        "filter", "over", "pid", "to", "gain", "integral", "derivative", "limit", "every",
         "+", "-", "*", "/", "(", ")", "\n", "\n", "a", "b", "white", "red", "5", "0", "1.5", "s", "ticks", "# x", "$", "\u0E01\u0E34");
 
     /** Whatever a player or a modified client sends, the only possible result is a program or an error. */
@@ -149,6 +151,18 @@ class RandomProgramTest {
                     .append(condition(1)).append('\n');
                 numbers.add(name);
             }
+            for (int i = random.nextInt(3); i > 0; i--) {
+                String name = "f" + i;
+                text.append("filter ").append(name).append(" = ").append(number(1)).append(" over ")
+                    .append(1 + random.nextInt(4)).append(" ticks\n");
+                numbers.add(name);
+            }
+            for (int i = random.nextInt(3); i > 0; i--) {
+                String name = "x" + i;
+                text.append("pid ").append(name).append(" = ").append(number(1)).append(" to ").append(number(1))
+                    .append(" gain ").append(number(0)).append(" / 9000").append(settings()).append('\n');
+                numbers.add(name);
+            }
             block(2);
             // Makes sure that everything the program does can be seen.
             text.append("p = p + n mod 1000\nif s then q = ").append(number(1)).append(" else q = 5 end\n");
@@ -177,6 +191,15 @@ class RandomProgramTest {
                     }
                 }
             }
+        }
+
+        /** Any selection of the settings of a "pid", in any order. */
+        private String settings() {
+            List<String> settings = new ArrayList<>(List.of("integral " + (1 + random.nextInt(40)) + " ticks",
+                "derivative " + (1 + random.nextInt(9)) + " ticks", "limit " + -random.nextInt(9000) + " to 30000",
+                "every " + (1 + random.nextInt(5)) + " ticks", "reset " + condition(1)));
+            Collections.shuffle(settings, random);
+            return String.join("", settings.subList(0, random.nextInt(6)).stream().map(setting -> " " + setting).toList());
         }
 
         private String number(int depth) {

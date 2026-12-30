@@ -133,6 +133,20 @@ lamp on the block is off without a program, green while one runs, and red after 
 controller keeps its program in the item. The [language guide](docs/plc-language.md) explains everything
 else, with more examples.
 
+Two statements hold the tank at one exact level instead, even while water is taken out of it:
+
+```
+input  level = white
+output pump  = blue
+
+filter smooth = level over 1 s
+pid    flow   = smooth to 40000 gain 4 integral 20 s
+
+pump = flow
+```
+
+The guide also explains [how to find the numbers](docs/plc-language.md#find-the-settings) for other machines.
+
 ## Source layout
 
 | Folder | Contents | In the JAR |

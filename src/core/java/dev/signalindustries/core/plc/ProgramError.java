@@ -30,6 +30,12 @@ public record ProgramError(Kind kind, int line, int column, List<String> details
         DURATION_EXPECTED,
         /** The duration is not a whole number of ticks, or out of range. */
         DURATION_INVALID,
+        /** Not a calculation or a variable. */
+        FIXED_NUMBER_EXPECTED,
+        /** The lower limit is not below the upper one. The position is that of the lower one. */
+        LIMITS_INVALID,
+        /** Details: the word of the setting. */
+        SETTING_REPEATED,
         /** Details: the word. */
         RESERVED_WORD,
         /** Details: the name. */
