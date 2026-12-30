@@ -7,6 +7,7 @@ import static net.minecraft.data.models.blockstates.VariantProperties.Rotation.R
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.signalindustries.SignalIndustries;
+import dev.signalindustries.block.ControllerBlock;
 import dev.signalindustries.block.LevelDeviceBlock;
 import dev.signalindustries.block.SignalCableBlock;
 import dev.signalindustries.block.WaterPumpBlock;
@@ -25,6 +26,7 @@ import net.minecraft.data.models.blockstates.PropertyDispatch;
 import net.minecraft.data.models.blockstates.Variant;
 import net.minecraft.data.models.blockstates.VariantProperties;
 import net.minecraft.data.models.model.ModelTemplate;
+import net.minecraft.data.models.model.ModelTemplates;
 import net.minecraft.data.models.model.TextureMapping;
 import net.minecraft.data.models.model.TextureSlot;
 import net.minecraft.resources.ResourceLocation;
@@ -53,6 +55,7 @@ final class ModelGenerator extends FabricModelProvider {
         createDevice(generators, ModBlocks.TEMPERATURE_SENSOR);
         createTank(generators, ModBlocks.FLUID_TANK);
         createPump(generators, ModBlocks.WATER_PUMP);
+        createController(generators, ModBlocks.PROGRAMMABLE_CONTROLLER);
     }
 
     private static void createCable(BlockModelGenerators generators, Block block) {
@@ -152,6 +155,20 @@ final class ModelGenerator extends FabricModelProvider {
             }))
             .with(BlockModelGenerators.createFacingDispatch()));
         generators.delegateItemModel(block, model(block, ""));
+    }
+
+    /** One model for each state of the lamp. */
+    private static void createController(BlockModelGenerators generators, Block block) {
+        generators.blockStateOutput.accept(MultiVariantGenerator.multiVariant(block)
+            .with(PropertyDispatch.property(ControllerBlock.STATUS).generate(status -> {
+                String suffix = "_" + status.getSerializedName();
+                TextureMapping textures = new TextureMapping()
+                    .put(TextureSlot.SIDE, model(block, "_side" + suffix))
+                    .put(TextureSlot.END, model(block, "_end"));
+                return Variant.variant().with(VariantProperties.MODEL,
+                    ModelTemplates.CUBE_COLUMN.create(model(block, suffix), textures, generators.modelOutput));
+            })));
+        generators.delegateItemModel(block, model(block, "_" + ControllerBlock.Status.EMPTY.getSerializedName()));
     }
 
     /** Block models and block textures are both named {@code block/<id><suffix>}. */

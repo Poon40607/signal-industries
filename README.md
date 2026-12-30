@@ -2,8 +2,8 @@
 
 A Fabric mod for Minecraft Java Edition 1.21.1 that is being built, milestone by milestone, into a
 programmable industrial automation sandbox. So far there are signal cables with 16 channels, light,
-soil moisture and temperature sensors, water tanks, pumps, and a redstone output. See
-[PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
+soil moisture and temperature sensors, water tanks, pumps, a redstone output, and a controller that
+runs programs you write in the game. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
 
 ## Requirements
 
@@ -35,6 +35,7 @@ takes several minutes.
 | `.\gradlew.bat runDatagen` | Rewrites `src/main/generated` after a datagen provider changes |
 | `python tools/generate_textures.py` | Redraws the block textures |
 | `.\gradlew.bat signalBenchmark` | Measures the signal engine with a large factory; see [the results](docs/benchmarks/signal-engine.md) |
+| `.\gradlew.bat programBenchmark` | Measures the programs of controllers; the results are in the same file |
 
 ## Launch
 
@@ -109,16 +110,39 @@ pump slows down as the tank empties.
 Right-click a sensor with an empty hand to see its reading. Connect it to a redstone output to switch
 vanilla redstone with it.
 
+### Write a program
+
+1. Place a programmable controller and connect a cable to any side of it.
+2. Right-click it, type a program, and choose "Save and Run" or press Ctrl+S.
+
+This one keeps a tank between two levels. The tank sends on white, and the pump listens to blue:
+
+```
+input  level = white
+output pump  = blue
+
+if level < 20000 then
+  pump = on
+elseif level > 40000 then
+  pump = off
+end
+```
+
+The editor marks the first mistake while you type and shows the current signals next to the program. The
+lamp on the block is off without a program, green while one runs, and red after a fault. A broken
+controller keeps its program in the item. The [language guide](docs/plc-language.md) explains everything
+else, with more examples.
+
 ## Source layout
 
 | Folder | Contents | In the JAR |
 |---|---|---|
 | `src/core` | Simulation logic; cannot see Minecraft or Fabric | yes |
 | `src/main` | Blocks and their connection to the simulation, for client and server | yes |
-| `src/client` | Client-only code, such as block colors | yes |
+| `src/client` | Client-only code, such as the program editor and block colors | yes |
 | `src/test` | JUnit tests | no |
 | `src/gametest` | Tests that run inside a Minecraft server | no |
 | `src/datagen` | Generators for models, loot tables and tags | no |
-| `src/benchmark` | A large factory for tests and measurements | no |
+| `src/benchmark` | A large factory for tests, and the measurements | no |
 
 The reasons for the main technical choices are in [docs/adr](docs/adr).

@@ -204,6 +204,84 @@ its center. It accepts at most 3 ticks until all 200 redstone outputs are right.
 The times come from a temporary copy with a timer and are **one sample each**, taken shortly after the
 server started and before the JIT compiler had finished. They only show the order of magnitude.
 
+Since M005 the test contains 100 controllers in feedback loops. The outputs are now right after 3 ticks
+instead of 2, for the split as well as for the repair.
+
+## Programs
+
+`gradlew programBenchmark` measures the programs of controllers and takes less than a minute. It checks
+whether a unit of work means about the same time for a program as for the rest of the engine, because
+the limit per tick protects the game only if it does.
+
+Each program runs in 1, 100 or 1,000 controllers of one engine. Each controller has six cables, like the
+block. None of the programs ever settles, so they scan in every step. "Longest" programs fill the
+limit of 8,192 characters with one kind of statement. All of this ran twice in one JVM, on the machine
+described above. The table shows the second round.
+
+| Program | Work per scan | One controller | 100 controllers | 1,000 controllers | Time per unit |
+|---|---|---|---|---|---|
+| Typical, 15 lines | 40 | 0.4 µs | 51 µs, 1 tick | 0.9 ms, 4 ticks | 10 to 23 ns |
+| Longest, sums | 853 | 21 µs | 2.2 ms, 9 ticks | 22.1 ms, 84 ticks | 25 to 26 ns |
+| Longest, conditions | 512 | 8.1 µs | 0.8 ms, 5 ticks | 8.7 ms, 50 ticks | 16 to 17 ns |
+| Longest, short lines | 767 | 13 µs | 1.3 ms, 8 ticks | 13.8 ms, 72 ticks | 17 to 18 ns |
+| Longest, `mod` | 5,187 | 118 µs | 12.3 ms, 50 ticks | 126 ms, 500 ticks | 23 to 24 ns |
+
+The times are medians for one complete step. "Ticks" is the number of ticks over which the step is
+spread.
+
+- 100 busy controllers with typical programs run at full speed. With 1,000, each of them scans only
+  every fourth tick, and all signals of the dimension slow down with them.
+- A tick that is full of programs has a median of 0.16 to 0.32 ms, whatever they calculate. In both rounds
+  together, a unit took 10 to 33 ns. Splitting the large factory takes about 22 ns per
+  unit: 190 µs for 8,461 units.
+- `mod` is charged for 50 words. Before that, the same program took more than 220 ns per unit.
+- Checking and compiling the longest programs takes 0.4 to 1.1 ms. A player can ask for that twice per
+  second.
+- Single ticks took far longer than the median, up to 39 ms in the second round. A game tick has 50 ms.
+  As for the engine, the cause is not known.
+
+<details>
+<summary>Complete output</summary>
+
+```
+OpenJDK 64-Bit Server VM, Java 21.0.13.1, Windows 11, 6 processors; at most 10000 units of work per tick
+
+program                 chars   size controllers  ticks     step us    tick p50    tick p99    max tick  ns/unit  compile us
+typical                   331    125           1      1         0.4         0.4         0.8     15354.2     10.0        97.7
+typical                   331    125         100      1        47.2        47.2       157.0      3074.3     11.8        45.5
+typical                   331    125        1000      4      1305.5       322.4       971.7      2091.5     32.6        34.3
+longest, sums            8192   6818           1      1        20.5        20.5        50.1      2534.3     24.0      1075.6
+longest, sums            8192   6818         100      9      2009.1       237.2       427.2       719.2     23.6       693.2
+longest, sums            8192   6818        1000     84     20856.1       240.2       430.8       959.1     24.5       718.2
+longest, conditions      8187   4093           1      1         8.0         8.0        12.4       749.0     15.6       495.7
+longest, conditions      8187   4093         100      5       822.4       162.8       317.0       791.2     16.1       440.2
+longest, conditions      8187   4093        1000     50      8647.8       166.9       314.2       522.1     16.9       449.3
+longest, short lines     8189   6132           1      1        13.6        13.6        22.5       432.9     17.7       662.6
+longest, short lines     8189   6132         100      8      1313.6       181.6       324.7       484.1     17.1       704.6
+longest, short lines     8189   6132        1000     72     13739.2       185.7       346.9      1026.8     17.9       711.6
+longest, mod             8185  41495           1      1       117.9       117.9       236.0       647.2     22.7       447.6
+longest, mod             8185  41495         100     50     12482.5       236.1       436.8      1227.2     24.1       444.5
+longest, mod             8185  41495        1000    500    125685.7       237.3       424.9       707.9     24.2       444.0
+
+typical                   331    125           1      1         0.4         0.4         0.7     39014.1     10.0        14.2
+typical                   331    125         100      1        50.7        50.7       125.9       515.0     12.7        15.7
+typical                   331    125        1000      4       923.7       227.0       793.7     14994.9     23.1        13.5
+longest, sums            8192   6818           1      1        21.1        21.1        49.5      1877.7     24.7       740.7
+longest, sums            8192   6818         100      9      2150.5       253.4       416.2       804.6     25.2       733.7
+longest, sums            8192   6818        1000     84     22063.5       255.2       415.1       795.9     25.9       787.5
+longest, conditions      8187   4093           1      1         8.1         8.1        11.0       271.4     15.8       435.9
+longest, conditions      8187   4093         100      5       829.0       163.9       323.3       931.9     16.2       445.8
+longest, conditions      8187   4093        1000     50      8658.4       167.2       294.4       785.2     16.9       452.6
+longest, short lines     8189   6132           1      1        13.0        13.0        20.4       262.0     16.9       652.0
+longest, short lines     8189   6132         100      8      1326.2       183.2       314.5       826.7     17.3       659.1
+longest, short lines     8189   6132        1000     72     13795.2       186.0       368.9      1377.9     18.0       730.9
+longest, mod             8185  41495           1      1       117.8       117.8       231.6     24458.0     22.7       451.9
+longest, mod             8185  41495         100     50     12297.7       235.8       378.9       658.8     23.7       448.9
+longest, mod             8185  41495        1000    500    126317.3       239.5       524.2      3476.7     24.4       446.5
+```
+
+</details>
+
 ## What the results mean
 
 - With 10,000 cables, breaking the center takes 3.6 times less time than before, and the signals no
@@ -224,10 +302,11 @@ server started and before the JIT compiler had finished. They only show the orde
   while a chunk was unloaded, and a split once took 14.2 ms. The benchmark does not separate the engine
   from garbage collection, the JIT compiler and other programs, so the cause is not known. Do not read
   the medians as a guarantee for every tick.
-- The devices do almost nothing. Real programs (M005) will add their own time.
+- The devices of the large factory do almost nothing. Programs add their own time, as shown above.
 - The benchmark contains the engine only. The time Minecraft needs for blocks, lighting, chunk loading
   and sending changes to players was not measured, and neither was a server with several players.
-- The mod has no block yet that calculates with signals. Feedback loops are therefore measured in the
-  engine and not in the server test.
+- Feedback loops are measured in the engine only. The server test now has them as well, with 100
+  controllers, and checks their signals but not their time. Its times above are from before that.
+- The program benchmark uses one JVM and cables without anything else on them.
 - To repeat the "before" column, take `src/core` from commit `219cf1b` and add overloads of `addCable`
   and `addDevice` that ignore the region.

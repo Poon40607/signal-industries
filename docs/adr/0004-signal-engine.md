@@ -39,7 +39,8 @@ so frequent edits cannot keep a step from finishing. While a step is unfinished,
 return a mix of old and new values; devices never see that mix.
 
 The limit counts nodes, connections and ports. It cannot limit the time that a device's own logic
-takes, so the PLC in M005 needs its own execution limit.
+takes, so programs need their own execution limit. They got one in
+[ADR 9](0009-programmable-controller.md).
 
 ### Topology changes rebuild only the affected networks
 

@@ -15,6 +15,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 /** Turns the signal on its channel into redstone power. Using it shows the exact signal. */
 public final class RedstoneOutputBlock extends LevelDeviceBlock {
@@ -82,7 +83,7 @@ public final class RedstoneOutputBlock extends LevelDeviceBlock {
         }
 
         @Override
-        public void loadedFromChunk() {
+        public void loadedFromChunk(LevelChunk chunk) {
             graceTicks = LOAD_GRACE_TICKS;
         }
 

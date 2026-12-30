@@ -3,6 +3,7 @@ package dev.signalindustries.signal;
 import dev.signalindustries.core.network.SignalNode;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 
 /** What the signal engine knows about one placed block. Exists only while its chunk is loaded. */
@@ -18,8 +19,12 @@ public interface SignalPart {
      */
     boolean update(BlockState state);
 
-    /** Called after creation if the block came from a loaded chunk instead of being placed. */
-    default void loadedFromChunk() {
+    /**
+     * Called after creation if the block came from a loaded chunk instead of being placed.
+     *
+     * @param chunk with its block entities. Use it instead of the level, which would wait for this chunk.
+     */
+    default void loadedFromChunk(LevelChunk chunk) {
     }
 
     /** Removes this part from the engine. */

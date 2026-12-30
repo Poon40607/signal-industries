@@ -6,6 +6,7 @@
     "signal_industries:soil_moisture_sensor",
     "signal_industries:temperature_sensor",
     "signal_industries:fluid_tank",
-    "signal_industries:water_pump"
+    "signal_industries:water_pump",
+    "signal_industries:programmable_controller"
   ]
 }

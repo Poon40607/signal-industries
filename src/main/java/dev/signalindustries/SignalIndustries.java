@@ -1,7 +1,10 @@
 package dev.signalindustries;
 
+import dev.signalindustries.network.ModNetworking;
 import dev.signalindustries.registry.ModBlockEntities;
 import dev.signalindustries.registry.ModBlocks;
+import dev.signalindustries.registry.ModComponents;
+import dev.signalindustries.registry.ModMenus;
 import dev.signalindustries.signal.LevelSignals;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.ResourceLocation;
@@ -14,6 +17,9 @@ public final class SignalIndustries implements ModInitializer {
     public void onInitialize() {
         ModBlocks.initialize();
         ModBlockEntities.initialize();
+        ModComponents.initialize();
+        ModMenus.initialize();
+        ModNetworking.initialize();
         LevelSignals.initialize();
     }
 

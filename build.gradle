@@ -97,3 +97,11 @@ tasks.register('signalBenchmark', JavaExec) {
     mainClass = 'dev.signalindustries.benchmark.SignalBenchmark'
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }
+
+tasks.register('programBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measures the programs of controllers. Takes about a minute; close other programs first.'
+    classpath = sourceSets.benchmark.runtimeClasspath
+    mainClass = 'dev.signalindustries.benchmark.ProgramBenchmark'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}

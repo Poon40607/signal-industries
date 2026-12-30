@@ -2,9 +2,11 @@ package dev.signalindustries.client;
 
 import dev.signalindustries.block.SignalDeviceBlock;
 import dev.signalindustries.registry.ModBlocks;
+import dev.signalindustries.registry.ModMenus;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry;
+import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
@@ -22,6 +24,7 @@ public final class SignalIndustriesClient implements ClientModInitializer {
             ModBlocks.SIGNAL_TEST_BLOCK, ModBlocks.REDSTONE_OUTPUT, ModBlocks.LIGHT_SENSOR,
             ModBlocks.SOIL_MOISTURE_SENSOR, ModBlocks.TEMPERATURE_SENSOR, ModBlocks.FLUID_TANK, ModBlocks.WATER_PUMP);
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.FLUID_TANK, RenderType.translucent());
+        MenuScreens.register(ModMenus.CONTROLLER, ControllerScreen::new);
     }
 
     private static int color(BlockState state, BlockAndTintGetter level, BlockPos pos, int tintIndex) {

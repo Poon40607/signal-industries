@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.signalindustries.core.plc.Program;
+import dev.signalindustries.core.plc.ProgramError;
+import dev.signalindustries.core.plc.ProgramException;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URISyntaxException;
@@ -17,13 +20,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Checks what the game only reports as a log warning or a purple-and-black texture. Fabric API
@@ -32,6 +41,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 class AssetFilesTest {
     private static final String NAMESPACE = "signal_industries:";
     private static final Set<String> VANILLA_TEXTURES = Set.of("minecraft:block/water_still");
+    /** Vanilla models that bring the geometry, with the textures they need. */
+    private static final Map<String, Set<String>> VANILLA_GEOMETRY =
+        Map.of("minecraft:block/cube_column", Set.of("#side", "#end"));
+    /** A placeholder in a translated text, such as %1$s. */
+    private static final Pattern PLACEHOLDER = Pattern.compile("%\\d\\$s");
     private static final String ASSETS = "/assets/signal_industries/";
 
     /** Every block that has a block state file, so new blocks are covered automatically. */
@@ -63,6 +77,36 @@ class AssetFilesTest {
     @Test
     void everyLanguageTranslatesTheSameKeys() throws IOException {
         assertEquals(readJson("lang/en_us.json").keySet(), readJson("lang/th_th.json").keySet());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en_us", "th_th"})
+    void everyTranslationHasTheSamePlaceholders(String language) throws IOException {
+        JsonObject english = readJson("lang/en_us.json");
+        JsonObject translated = readJson("lang/" + language + ".json");
+        for (String key : english.keySet()) {
+            assertEquals(placeholders(english.get(key).getAsString()), placeholders(translated.get(key).getAsString()), key);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ProgramError.Kind.class)
+    void everyProgramErrorHasAText(ProgramError.Kind kind) throws IOException {
+        assertTrue(readJson("lang/en_us.json").has("program_error.signal_industries." + kind.name().toLowerCase(Locale.ROOT)));
+    }
+
+    /** The first line of the text explains the example. */
+    @ParameterizedTest
+    @ValueSource(strings = {"en_us", "th_th"})
+    void theExampleInTheEmptyEditorWorks(String language) throws IOException, ProgramException {
+        String text = readJson("lang/" + language + ".json").get("screen.signal_industries.controller.example").getAsString();
+        Program program = Program.compile(text.substring(text.indexOf('\n')));
+        assertEquals(1, program.inputs().size());
+        assertEquals(1, program.outputs().size());
+    }
+
+    private static Set<String> placeholders(String text) {
+        return PLACEHOLDER.matcher(text).results().map(MatchResult::group).collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static void collectModels(JsonElement element, Set<String> models) {
@@ -97,6 +141,10 @@ class AssetFilesTest {
                 }
             }
             model = json.has("parent") ? json.get("parent").getAsString() : "";
+            if (!hasElements && VANILLA_GEOMETRY.containsKey(model)) {
+                hasElements = true;
+                used.addAll(VANILLA_GEOMETRY.get(model));
+            }
         }
         assertTrue(hasElements, id + " has no geometry");
 

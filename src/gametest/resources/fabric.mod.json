@@ -6,6 +6,7 @@
   "environment": "*",
   "entrypoints": {
     "fabric-gametest": [
+      "dev.signalindustries.gametest.ControllerGameTest",
       "dev.signalindustries.gametest.SensorGameTest",
       "dev.signalindustries.gametest.LargeFactoryGameTest",
       "dev.signalindustries.gametest.SignalNetworkGameTest",

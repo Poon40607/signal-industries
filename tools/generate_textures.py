@@ -16,6 +16,7 @@ REDSTONE = ((0x7A, 0x3B, 0x38), (0xA3, 0x5A, 0x54), (0x4D, 0x22, 0x21))
 GOLD = ((0xB0, 0x8A, 0x2E), (0xDD, 0xB8, 0x55), (0x73, 0x57, 0x18))
 EARTH = ((0x6B, 0x4A, 0x30), (0x93, 0x6C, 0x4B), (0x43, 0x2D, 0x1C))
 COPPER_CASING = ((0xB5, 0x62, 0x36), (0xDD, 0x8C, 0x5E), (0x76, 0x3C, 0x1E))
+GRAPHITE = ((0x3E, 0x44, 0x4F), (0x62, 0x6B, 0x79), (0x25, 0x29, 0x30))
 BLUE = ((0x35, 0x5F, 0x8C), (0x5D, 0x8A, 0xB8), (0x20, 0x3C, 0x5C))
 PANEL, LED_OFF = (0x12, 0x16, 0x1A), (0x2B, 0x33, 0x3B)
 GREEN, AMBER, RED = (0x3D, 0xDC, 0x6A), (0xFF, 0xB5, 0x2E), (0xFF, 0x4D, 0x3D)
@@ -23,6 +24,9 @@ CABLE, CABLE_DARK = (0x33, 0x38, 0x3F), (0x22, 0x26, 0x2B)
 COPPER, COPPER_DARK = (0xD0, 0x80, 0x4E), (0x9C, 0x5B, 0x36)
 COLUMN_COLORS = [GREEN, GREEN, GREEN, AMBER, RED]
 ROWS = 3
+# A selection of the channel colors: white, orange, light blue, yellow, lime, purple, blue, red
+TERMINALS = [(0xF9, 0xFF, 0xFE), (0xF9, 0x80, 0x1D), (0x3A, 0xB3, 0xDA), (0xFE, 0xD8, 0x3D),
+             (0x80, 0xC7, 0x1F), (0x89, 0x32, 0xB8), (0x3C, 0x44, 0xAA), (0xB0, 0x2E, 0x26)]
 WATER = (0x3F, 0x8F, 0xE0)
 # With opacity. All other textures are opaque.
 CLEAR, GLARE = (0, 0, 0, 0), (0xFF, 0xFF, 0xFF, 0x50)
@@ -97,6 +101,20 @@ def pump_opening(metal, inside):
     return pixels
 
 
+def controller_side(metal, lamp, code):
+    """A screen with lines of a program, a lamp, and terminals in the channel colors."""
+    pixels = casing(metal)
+    rect(pixels, 2, 2, 12, 7, PANEL)
+    for row, (indent, length) in enumerate([(0, 7), (2, 5), (0, 4)]):
+        rect(pixels, 3 + indent, 3 + row * 2, length, 1, code)
+    rect(pixels, 2, 11, 4, 3, metal[2])
+    rect(pixels, 3, 11, 2, 3, lamp)
+    for index, color in enumerate(TERMINALS):
+        row, column = divmod(index, 4)
+        pixels[11 + row * 2][7 + column * 2] = color
+    return pixels
+
+
 def cable():
     """Top left 4x4: junction and cable ends. Columns 6 to 9: sheath with a copper stripe."""
     pixels = [[CABLE] * SIZE for _ in range(SIZE)]
@@ -138,6 +156,10 @@ def main():
         "water_pump_side_running": pump_side(BLUE, running=True),
         "water_pump_front": pump_opening(BLUE, WATER),
         "water_pump_back": pump_opening(BLUE, LED_OFF),
+        "programmable_controller_end": end(GRAPHITE),
+        "programmable_controller_side_empty": controller_side(GRAPHITE, LED_OFF, LED_OFF),
+        "programmable_controller_side_running": controller_side(GRAPHITE, GREEN, GREEN),
+        "programmable_controller_side_stopped": controller_side(GRAPHITE, RED, RED),
     }
     displays = {
         "signal_test_block": STEEL,

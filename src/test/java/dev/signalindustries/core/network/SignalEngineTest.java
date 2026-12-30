@@ -342,6 +342,53 @@ class SignalEngineTest {
         });
     }
 
+    @Test
+    void theWorkOfADeviceCountsTowardsTheLimit() {
+        int[] evaluations = {0};
+        DeviceLogic logic = new DeviceLogic() {
+            @Override
+            public void evaluate(Ports ports) {
+                evaluations[0]++;
+            }
+
+            @Override
+            public int work() {
+                return 1000;
+            }
+        };
+        List<SignalDevice> devices = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            devices.add(engine.addDevice(logic, output(0)));
+        }
+        finishStep();
+        evaluations[0] = 0;
+        devices.forEach(engine::wake);
+
+        List<Integer> afterEachTick = new ArrayList<>();
+        boolean done;
+        do {
+            done = engine.tick(2500);
+            afterEachTick.add(evaluations[0]);
+        } while (!done);
+        assertEquals(List.of(3, 6, 9, 10), afterEachTick);
+    }
+
+    @Test
+    void aDeviceCanWakeItselfForTheNextStep() {
+        int[] evaluations = {0};
+        SignalDevice[] device = new SignalDevice[1];
+        device[0] = engine.addDevice(ports -> {
+            evaluations[0]++;
+            if (evaluations[0] < 4) {
+                engine.wake(device[0]);
+            }
+        }, input(0));
+        for (int expected : new int[] {1, 2, 3, 4, 4}) {
+            finishStep();
+            assertEquals(expected, evaluations[0]);
+        }
+    }
+
     private SignalNode[] cable(int length) {
         SignalNode[] nodes = new SignalNode[length];
         for (int i = 0; i < length; i++) {

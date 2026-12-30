@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "status=empty": {
+      "model": "signal_industries:block/programmable_controller_empty"
+    },
+    "status=running": {
+      "model": "signal_industries:block/programmable_controller_running"
+    },
+    "status=stopped": {
+      "model": "signal_industries:block/programmable_controller_stopped"
+    }
+  }
+}

@@ -8,12 +8,56 @@ Last updated: 2026-12-30
 | M002 Graph-based signal engine | done |
 | M003 Physical cables and device ports | done, with the limitations below |
 | M004 Sensors and water pump | done, with the limitations below |
-| M005 PLC language and runtime | not started |
+| M005 PLC language and runtime | done, with the limitations below |
 | M006 PID controller | not started |
 | M007 SCADA interface | not started |
 | M008 Fault handling and persistence | not started |
 | M009 Multiplayer validation | not started |
 | M010 Performance profiling and release preparation | not started |
+
+## M005: what was built
+
+A programmable controller: players write a short text in the game, and it reads signals, calculates and
+sends signals 20 times per second. The project owner chose text over ladder diagrams, and that programs
+address devices by color only. The language is described in [the guide](docs/plc-language.md), the
+reasons are in [ADR 8](docs/adr/0008-plc-language.md), and the block, the screen and the network packet
+are in [ADR 9](docs/adr/0009-programmable-controller.md).
+
+| Requirement | Where it is tested |
+|---|---|
+| Variables, arithmetic, comparisons, `and` `or` `not`, `if`, timers, counters | `ProgramRunTest` |
+| Every mistake is found before the program runs, with its place | `ProgramErrorTest` |
+| Any text either compiles or gives an error; sleeping changes no result | `RandomProgramTest` |
+| Long programs share the work limit of the engine | `ProgramDeviceTest`, `SignalEngineTest` |
+| The examples in the guide work | `LanguageGuideTest` |
+| Tank, program and pump together; faults; saving, loading, moving the block as an item | `ControllerGameTest` |
+| Requests of players are checked on the server | `ControllerGameTest` |
+| 100 controllers in feedback loops in a factory with 10,000 cables | `LargeFactoryGameTest` |
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 323 unit tests, 66 game tests |
+| 57 bugs seeded on purpose in copies, 32 of them in the language | all caught, after the fixes below |
+| `runDatagen` run again | identical output |
+| Real client, driven by a temporary script | typing, mistakes, saving, a fault, a change by someone else, scrolling, the smallest screen (320 x 240), and English and Thai text work |
+| Save, quit to title, reload | the programs are kept and start again, and the lamps are right |
+| Time that programs take | measured, see [the benchmark](docs/benchmarks/signal-engine.md#programs) |
+
+Problems found:
+
+- A controller next to a sensor stopped with a division by zero each time the world was loaded, because
+  it ran before the sensor's signal arrived. Programs now wait half a second before their first scan.
+- A program full of `mod` took ten times longer than the engine had counted for it. `mod` now counts
+  as 50 words.
+- Some seeded bugs were not caught at first: a program that sleeps too early, a timer with a duration
+  between two ticks, a negative first value, and refused requests that do not count towards the limit
+  of requests. All are covered now.
+- After a click on "Save and Run" the button kept the keyboard focus. The player's next letters were
+  lost, and the first "e" closed the screen. The focus now returns to the editor, the inventory key no
+  longer closes this screen, and Tab indents the line. Only the check in the real client found this.
+- The reload test failed on a busy machine. The test was wrong, not the mod: it unloaded the chunk
+  before the server had run any block tick there, so the lamp had never changed. The test now waits, and
+  also checks that a red lamp turns green when loading starts the program again.
 
 ## Stress test of the signal engine
 
@@ -160,15 +204,19 @@ The client script was a throwaway and is not in the repository.
 
 ## Known limitations
 
-- Nothing can calculate with signals yet. A sensor can only be connected directly to a pump or an
-  output, until programs come in M005.
+- Programs cannot tell a missing signal from the value 0, until M008.
+- Variables, timers and counters start again when the chunk of a controller is loaded, until M008.
+- The editor marks only the first mistake. It has no undo, no colors for words, and cannot save a draft
+  with a mistake.
+- If someone else changes the program while the editor is open, there is no merging.
+- With 1,000 busy controllers, all signals of the dimension run at about a quarter of the speed.
 - Tanks hold only water, and it is lost when the tank is broken.
 - The temperature does not depend on the height of the sensor.
 - A running pump works every tick. That has not been measured with many pumps.
 - A cable joins every signal block next to it, so parallel lines need a space between them.
 - There are no crafting recipes. The blocks come from the creative menu or `/give`.
-- The large factory ran in a real world only in one test without players, and without feedback loops,
-  because no block calculates yet. The effect on a server with several players is unknown.
+- The large factory ran in a real world only in one test without players. The effect on a server with
+  several players is unknown.
 - All measurements come from one machine. With 10,000 cables, single ticks of up to 21.8 ms occurred,
   about 100 times the median. The cause is not known.
 - A network of 100,000 cables needs 9 ticks after a change, and 97 ticks when it is loaded at once.
@@ -182,9 +230,8 @@ The client script was a throwaway and is not in the repository.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
 
-## Before starting M005
+## Before starting M006
 
-- Decide what players write: text, ladder diagrams, or both.
-- Programs need their own execution limit, because the engine only limits how many devices run per
-  tick and not how long one takes (ADR 4).
-- M005 brings the first screen, so also the first network packets. The server has to check them.
+- Decide whether the PID controller is a block of its own, a function of the language, or both. New words
+  of the language can no longer be names in old programs (ADR 8).
+- Decide how its settings are edited. The screen and the checked packet of M005 can serve as a model.

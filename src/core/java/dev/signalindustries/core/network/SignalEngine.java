@@ -124,8 +124,8 @@ public final class SignalEngine {
      * Starts a step, or continues the one in progress.
      *
      * @param maxWork limit in units of roughly one node, connection or port visited. It can be
-     *     exceeded by the size of the last item: one node's connections, one device's ports, or what a
-     *     network has in one region, such as its inputs on one channel.
+     *     exceeded by the size of the last item: one node's connections, one device's ports and
+     *     {@link DeviceLogic#work}, or what a network has in one region, such as its inputs on one channel.
      * @return true if the step was completed
      */
     public boolean tick(int maxWork) {
@@ -310,7 +310,7 @@ public final class SignalEngine {
                 writtenOutputs.add(port);
             }
         }
-        return 1 + device.ports.size();
+        return 1 + device.ports.size() + device.logic.work();
     }
 
     private void requirePresent(SignalNode node) {

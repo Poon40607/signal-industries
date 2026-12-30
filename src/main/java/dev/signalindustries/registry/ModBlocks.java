@@ -1,6 +1,7 @@
 package dev.signalindustries.registry;
 
 import dev.signalindustries.SignalIndustries;
+import dev.signalindustries.block.ControllerBlock;
 import dev.signalindustries.block.FluidTankBlock;
 import dev.signalindustries.block.LightSensorBlock;
 import dev.signalindustries.block.RedstoneOutputBlock;
@@ -46,6 +47,8 @@ public final class ModBlocks {
         new FluidTankBlock(deviceProperties().noOcclusion()));
     public static final Block WATER_PUMP = register("water_pump",
         new WaterPumpBlock(deviceProperties()));
+    public static final Block PROGRAMMABLE_CONTROLLER = register("programmable_controller",
+        new ControllerBlock(deviceProperties()));
 
     private ModBlocks() {
     }
@@ -61,6 +64,7 @@ public final class ModBlocks {
             entries.accept(TEMPERATURE_SENSOR);
             entries.accept(FLUID_TANK);
             entries.accept(WATER_PUMP);
+            entries.accept(PROGRAMMABLE_CONTROLLER);
         });
     }
 

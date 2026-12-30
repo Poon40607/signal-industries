@@ -10,6 +10,14 @@ import dev.signalindustries.core.signal.AnalogSignal;
 public interface DeviceLogic {
     void evaluate(Ports ports);
 
+    /**
+     * Extra work of one {@link #evaluate} call, in the units of {@link SignalEngine#tick}. A device that
+     * calculates a lot has to declare it, so that many of them cannot make a tick too long.
+     */
+    default int work() {
+        return 0;
+    }
+
     /** Access to the device's own ports. Valid only during the {@link #evaluate} call. */
     interface Ports {
         /** The value on the network at the start of this step. */

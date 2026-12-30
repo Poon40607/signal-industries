@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "signal_industries:block/programmable_controller_end",
+    "side": "signal_industries:block/programmable_controller_side_stopped"
+  }
+}

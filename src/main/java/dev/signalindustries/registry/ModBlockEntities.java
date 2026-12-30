@@ -1,6 +1,7 @@
 package dev.signalindustries.registry;
 
 import dev.signalindustries.SignalIndustries;
+import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.block.FluidTankBlockEntity;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.minecraft.core.Registry;
@@ -12,6 +13,9 @@ public final class ModBlockEntities {
     public static final BlockEntityType<FluidTankBlockEntity> FLUID_TANK = Registry.register(
         BuiltInRegistries.BLOCK_ENTITY_TYPE, SignalIndustries.id("fluid_tank"),
         BlockEntityType.Builder.of(FluidTankBlockEntity::new, ModBlocks.FLUID_TANK).build());
+    public static final BlockEntityType<ControllerBlockEntity> PROGRAMMABLE_CONTROLLER = Registry.register(
+        BuiltInRegistries.BLOCK_ENTITY_TYPE, SignalIndustries.id("programmable_controller"),
+        BlockEntityType.Builder.of(ControllerBlockEntity::new, ModBlocks.PROGRAMMABLE_CONTROLLER).build());
 
     private ModBlockEntities() {
     }

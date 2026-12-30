@@ -144,7 +144,7 @@ public final class LevelSignals {
                     BlockPos pos = chunk.getPos().getBlockAt(local.getX(), bottom + local.getY(), local.getZ());
                     SignalPart part = put(pos, state);
                     if (part != null) {
-                        part.loadedFromChunk();
+                        part.loadedFromChunk(chunk);
                     }
                 }
             }
