@@ -1,8 +1,9 @@
 # Signal Industries
 
 A Fabric mod for Minecraft Java Edition 1.21.1 that is being built, milestone by milestone, into a
-programmable industrial automation sandbox. Only the first milestone exists so far: the project
-foundation and one working block. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
+programmable industrial automation sandbox. So far there is one working block and a tested signal
+engine that is not connected to the game yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what
+is done.
 
 ## Requirements
 

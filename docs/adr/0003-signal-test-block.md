@@ -21,7 +21,6 @@ M001 needs one functional block. Signals range from 0 to 65535, but a block stat
 ## Consequences
 
 - Devices that need full resolution will use block entities from M003 on.
-- Converting analog back to redstone is not defined yet, because nothing uses it. The rounding rule,
-  in particular whether a small non-zero signal may read as 0, belongs to M002.
+- Converting analog back to redstone was left to M002; see [ADR 4](0004-signal-engine.md).
 - `signal_industries:signal_test_block` and `power` are now part of saved worlds. A game test fails
   if either is renamed.

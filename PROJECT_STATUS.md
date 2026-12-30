@@ -5,7 +5,7 @@ Last updated: 2026-12-30
 | Milestone | State |
 |---|---|
 | M001 Project foundation and working test block | done, with the limitations below |
-| M002 Graph-based signal engine | not started |
+| M002 Graph-based signal engine | done; no effect in the game until M003 connects it |
 | M003 Physical cables and device ports | not started |
 | M004 Sensors and water pump | not started |
 | M005 PLC language and runtime | not started |
@@ -14,6 +14,32 @@ Last updated: 2026-12-30
 | M008 Fault handling and persistence | not started |
 | M009 Multiplayer validation | not started |
 | M010 Performance profiling and release preparation | not started |
+
+## M002: what was built
+
+The engine is plain Java in `src/core`, package `dev.signalindustries.core.network`. Its rules,
+trade-offs and measurements are in [ADR 4](docs/adr/0004-signal-engine.md).
+
+| Requirement | Where it is tested |
+|---|---|
+| Connectivity, splitting, merging | `NetworkGraphTest` |
+| Cable loops and device feedback loops | `NetworkGraphTest`, `SignalEngineTest` |
+| Propagation, 16 channels, analog and digital | `SignalEngineTest`, `AnalogSignalTest` |
+| Bounded work per tick, edits during a step | `SignalEngineTest` |
+| All of it combined, in random circuits | `SignalEngineModelTest` |
+
+`SignalEngineModelTest` builds 60 random circuits, edits them over 80 steps, and compares every
+signal with a simple model that recomputes everything from scratch. It repeats this with work limits
+of 1, 13 and unlimited, and the results are the same.
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 59 unit tests, 10 game tests |
+| 14 bugs seeded on purpose in copies | all caught, after the fix below |
+
+Problem found: three of the 14 seeded bugs were not caught at first. The tests did not check that a
+device stays idle when its network changes but its input does not, that a failed device's writes are
+dropped, or that both merged networks are marked as replaced. All three are covered now.
 
 ## M001: what was verified
 
@@ -43,8 +69,8 @@ The client script was a throwaway and is not in the repository.
 
 ## Known limitations
 
-- The test block has 16 levels and only talks to vanilla redstone and comparators. There is no
-  signal network until M002 and M003.
+- The test block has 16 levels and only talks to vanilla redstone and comparators. The signal engine
+  has no blocks yet, so there is nothing new to see in the game.
 - There is no crafting recipe. The block comes from the creative menu or `/give`.
 - No client has joined a separate dedicated server yet. The game tests run in a dedicated-server
   environment, but the full test needs the Minecraft EULA to be accepted by the project owner.
@@ -54,9 +80,8 @@ The client script was a throwaway and is not in the repository.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets that are still empty (`client`, and resources for `core`), so it is harmless.
 
-## Before starting M002
+## Before starting M003
 
-- Confirm Minecraft 1.21.1 as the target. Changing it later gets more expensive; see
-  [ADR 1](docs/adr/0001-platform-baseline.md).
-- M002 has to define feedback-loop semantics and analog-to-redstone rounding before any code
-  depends on them.
+- M003 adds the first block entities and chunk handling, so it is the last cheap moment to change
+  the Minecraft version; see [ADR 1](docs/adr/0001-platform-baseline.md).
+- Decide how cables connect: to every neighbour, or only on chosen sides or by colour.

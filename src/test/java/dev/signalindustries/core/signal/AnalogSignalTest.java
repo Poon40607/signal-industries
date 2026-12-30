@@ -40,4 +40,29 @@ class AnalogSignalTest {
     void rejectsInvalidRedstoneLevels(int level) {
         assertThrows(IllegalArgumentException.class, () -> AnalogSignal.fromRedstone(level));
     }
+
+    @ParameterizedTest
+    @CsvSource({"0, 0", "1, 1", "4369, 1", "4370, 2", "61166, 14", "61167, 15", "65535, 15"})
+    void roundsUpToRedstoneSoThatOnlyZeroIsOff(int value, int expected) {
+        assertEquals(expected, new AnalogSignal(value).toRedstone());
+    }
+
+    @Test
+    void redstoneSurvivesARoundTrip() {
+        for (int level = 0; level <= AnalogSignal.MAX_REDSTONE; level++) {
+            assertEquals(level, AnalogSignal.fromRedstone(level).toRedstone());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, false", "32767, false", "32768, true", "65535, true"})
+    void readsAsDigitalFromHalfRangeUp(int value, boolean on) {
+        assertEquals(on, new AnalogSignal(value).isOn());
+    }
+
+    @Test
+    void digitalSignalsUseTheEndsOfTheRange() {
+        assertEquals(0, AnalogSignal.digital(false).value());
+        assertEquals(65_535, AnalogSignal.digital(true).value());
+    }
 }
