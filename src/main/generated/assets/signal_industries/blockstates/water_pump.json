@@ -1,0 +1,50 @@
+{
+  "variants": {
+    "facing=down,running=false": {
+      "model": "signal_industries:block/water_pump",
+      "x": 90
+    },
+    "facing=down,running=true": {
+      "model": "signal_industries:block/water_pump_running",
+      "x": 90
+    },
+    "facing=east,running=false": {
+      "model": "signal_industries:block/water_pump",
+      "y": 90
+    },
+    "facing=east,running=true": {
+      "model": "signal_industries:block/water_pump_running",
+      "y": 90
+    },
+    "facing=north,running=false": {
+      "model": "signal_industries:block/water_pump"
+    },
+    "facing=north,running=true": {
+      "model": "signal_industries:block/water_pump_running"
+    },
+    "facing=south,running=false": {
+      "model": "signal_industries:block/water_pump",
+      "y": 180
+    },
+    "facing=south,running=true": {
+      "model": "signal_industries:block/water_pump_running",
+      "y": 180
+    },
+    "facing=up,running=false": {
+      "model": "signal_industries:block/water_pump",
+      "x": 270
+    },
+    "facing=up,running=true": {
+      "model": "signal_industries:block/water_pump_running",
+      "x": 270
+    },
+    "facing=west,running=false": {
+      "model": "signal_industries:block/water_pump",
+      "y": 270
+    },
+    "facing=west,running=true": {
+      "model": "signal_industries:block/water_pump_running",
+      "y": 270
+    }
+  }
+}

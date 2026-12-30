@@ -262,7 +262,7 @@ class SignalEngineTest {
 
         engine.disconnect(cable[4], cable[5]);
         finishStep();
-        assertEquals(cable[0].network, cable[9].network);
+        assertEquals(cable[0].network(), cable[9].network());
 
         finishStep();
         assertSignal(300, cable[4], 0);

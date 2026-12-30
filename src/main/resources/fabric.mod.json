@@ -9,6 +9,9 @@
   "entrypoints": {
     "main": [
       "dev.signalindustries.SignalIndustries"
+    ],
+    "client": [
+      "dev.signalindustries.client.SignalIndustriesClient"
     ]
   },
   "depends": {

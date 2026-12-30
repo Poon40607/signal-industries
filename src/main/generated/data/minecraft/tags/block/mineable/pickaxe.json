@@ -1,5 +1,11 @@
 {
   "values": [
-    "signal_industries:signal_test_block"
+    "signal_industries:signal_test_block",
+    "signal_industries:redstone_output",
+    "signal_industries:light_sensor",
+    "signal_industries:soil_moisture_sensor",
+    "signal_industries:temperature_sensor",
+    "signal_industries:fluid_tank",
+    "signal_industries:water_pump"
   ]
 }

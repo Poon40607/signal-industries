@@ -1,4 +1,19 @@
 {
+  "block.signal_industries.fluid_tank": "Fluid Tank",
+  "block.signal_industries.light_sensor": "Light Sensor",
+  "block.signal_industries.redstone_output": "Redstone Output",
+  "block.signal_industries.signal_cable": "Signal Cable",
   "block.signal_industries.signal_test_block": "Signal Test Block",
-  "message.signal_industries.signal_test_block.level": "Signal: %1$s / %2$s (redstone %3$s)"
+  "block.signal_industries.soil_moisture_sensor": "Soil Moisture Sensor",
+  "block.signal_industries.temperature_sensor": "Temperature Sensor",
+  "block.signal_industries.water_pump": "Water Pump",
+  "message.signal_industries.channel": "Channel: %1$s",
+  "message.signal_industries.light": "Light: %1$s",
+  "message.signal_industries.moisture": "Soil moisture: %1$s / %2$s",
+  "message.signal_industries.no_farmland": "No farmland above",
+  "message.signal_industries.pump": "Flow: %1$s mB/s",
+  "message.signal_industries.reading": "%1$s (signal %2$s, channel: %3$s)",
+  "message.signal_industries.signal": "Signal: %1$s / %2$s (redstone %3$s), channel: %4$s",
+  "message.signal_industries.tank": "Water: %1$s / %2$s mB",
+  "message.signal_industries.temperature": "Temperature: %1$s °C"
 }

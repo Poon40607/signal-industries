@@ -1,0 +1,129 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_1"
+      },
+      "when": {
+        "power": "1"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_2"
+      },
+      "when": {
+        "power": "2"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_3"
+      },
+      "when": {
+        "power": "3"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_4"
+      },
+      "when": {
+        "power": "4"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_5"
+      },
+      "when": {
+        "power": "5"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_6"
+      },
+      "when": {
+        "power": "6"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_7"
+      },
+      "when": {
+        "power": "7"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_8"
+      },
+      "when": {
+        "power": "8"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_9"
+      },
+      "when": {
+        "power": "9"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_10"
+      },
+      "when": {
+        "power": "10"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_11"
+      },
+      "when": {
+        "power": "11"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_12"
+      },
+      "when": {
+        "power": "12"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_13"
+      },
+      "when": {
+        "power": "13"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_14"
+      },
+      "when": {
+        "power": "14"
+      }
+    },
+    {
+      "apply": {
+        "model": "signal_industries:block/fluid_tank_water_15"
+      },
+      "when": {
+        "power": "15"
+      }
+    }
+  ]
+}

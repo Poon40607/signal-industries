@@ -44,6 +44,35 @@ public record AnalogSignal(int value) {
         return new AnalogSignal(level * UNITS_PER_REDSTONE_LEVEL);
     }
 
+    /**
+     * Expresses how full something is. Only empty maps to 0 and only full maps to 65535, so that both
+     * ends can be detected exactly.
+     */
+    public static AnalogSignal ofFraction(long amount, long capacity) {
+        if (amount < 0 || amount > capacity) {
+            throw new IllegalArgumentException("Amount must be in [0, " + capacity + "], got " + amount);
+        }
+        if (amount == 0) {
+            return ZERO;
+        }
+        if (amount == capacity) {
+            return FULL;
+        }
+        // Here the capacity is at least 2. The remaining amounts share the values from 1 to 65534.
+        return new AnalogSignal((int) (1 + (amount - 1) * (MAX_VALUE - 1) / (capacity - 1)));
+    }
+
+    /** Maps a measurement onto the full range. Values outside [min, max] stop at the ends. */
+    public static AnalogSignal ofMeasurement(double value, double min, double max) {
+        double fraction = Math.clamp((value - min) / (max - min), 0.0, 1.0);
+        return new AnalogSignal((int) Math.round(fraction * MAX_VALUE));
+    }
+
+    /** Scales this signal to [0, max]. Rounds up, so that only a signal of exactly 0 gives 0. */
+    public long scaleTo(long max) {
+        return Math.ceilDiv(value * max, MAX_VALUE);
+    }
+
     /** Rounds up, so that only a signal of exactly 0 turns redstone off. Reverses {@link #fromRedstone}. */
     public int toRedstone() {
         return Math.ceilDiv(value, UNITS_PER_REDSTONE_LEVEL);

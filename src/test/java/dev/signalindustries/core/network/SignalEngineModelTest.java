@@ -11,30 +11,34 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Builds and edits random circuits, including many feedback loops, and compares every signal after
  * every step with {@link Model}, which recomputes everything from scratch and shares no code with
- * the engine. Running with tiny work limits shows that overload does not change results.
+ * the engine. The model knows nothing about regions, so running with one, a few and many regions
+ * shows that they do not change results. Running with tiny work limits shows the same for overload.
  */
+// In a separate thread, because an engine that makes no progress would never return.
+@Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class SignalEngineModelTest {
     private static final int CIRCUITS = 60;
     private static final int STEPS = 80;
     private static final int[] CHANNELS = {0, 7, 15};
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 13, Integer.MAX_VALUE})
-    void matchesTheModel(int maxWork) {
+    @CsvSource({"1, 1", "1, 4", "1, 1000", "13, 1", "13, 4", "13, 1000", "1000000, 1", "1000000, 4", "1000000, 1000"})
+    void matchesTheModel(int maxWork, int regions) {
         int changes = 0;
         for (int seed = 0; seed < CIRCUITS; seed++) {
-            changes += runCircuit(new Random(seed), maxWork, "seed " + seed);
+            changes += runCircuit(new Random(seed), maxWork, regions, "seed " + seed);
         }
         assertTrue(changes > CIRCUITS * STEPS, "circuits were too quiet to test anything: " + changes);
     }
 
-    private static int runCircuit(Random random, int maxWork, String label) {
+    private static int runCircuit(Random random, int maxWork, int regions, String label) {
         SignalEngine engine = new SignalEngine();
         Model model = new Model();
         Map<SignalNode, List<Integer>> previous = new HashMap<>();
@@ -42,12 +46,13 @@ class SignalEngineModelTest {
         for (int step = 0; step < STEPS; step++) {
             int edits = step == 0 ? 60 : random.nextInt(4);
             for (int i = 0; i < edits; i++) {
-                edit(random, engine, model);
+                edit(random, engine, model, regions);
             }
             while (!engine.tick(maxWork)) {
                 // The step continues in the next tick.
             }
             model.step();
+            GraphInvariants.check(model.nodes);
             for (SignalNode node : model.nodes) {
                 List<Integer> actual = new ArrayList<>();
                 List<Integer> expected = new ArrayList<>();
@@ -64,14 +69,18 @@ class SignalEngineModelTest {
         return changes;
     }
 
-    private static void edit(Random random, SignalEngine engine, Model model) {
+    private static void edit(Random random, SignalEngine engine, Model model, int regions) {
+        if (regions > 1 && random.nextInt(60) == 0) {
+            unload(random.nextInt(regions), engine, model);
+            return;
+        }
         switch (random.nextInt(10)) {
             case 0, 1, 2 -> {
-                SignalNode cable = engine.addCable();
+                SignalNode cable = engine.addCable(random.nextInt(regions));
                 model.nodes.add(cable);
                 connect(engine, model, cable, pick(random, model.nodes));
             }
-            case 3, 4 -> addDevice(random, engine, model);
+            case 3, 4 -> addDevice(random, engine, model, regions);
             case 5, 6 -> connect(engine, model, pick(random, model.nodes), pick(random, model.nodes));
             case 7 -> {
                 if (!model.edges.isEmpty()) {
@@ -101,14 +110,31 @@ class SignalEngineModelTest {
         }
     }
 
-    private static void addDevice(Random random, SignalEngine engine, Model model) {
+    /** What the world does with the blocks of a chunk that is unloaded. */
+    private static void unload(int region, SignalEngine engine, Model model) {
+        for (ModelDevice device : List.copyOf(model.devices)) {
+            if (device.region == region) {
+                engine.removeDevice(device.handle);
+                device.handle.ports.forEach(model::removeNode);
+                model.devices.remove(device);
+            }
+        }
+        for (SignalNode node : List.copyOf(model.nodes)) {
+            if (node.region == region) {
+                engine.removeCable(node);
+                model.removeNode(node);
+            }
+        }
+    }
+
+    private static void addDevice(Random random, SignalEngine engine, Model model, int regions) {
         PortSpec[] specs = new PortSpec[1 + random.nextInt(4)];
         for (int i = 0; i < specs.length; i++) {
             int channel = CHANNELS[random.nextInt(CHANNELS.length)];
             specs[i] = random.nextBoolean() ? PortSpec.input(channel) : PortSpec.output(channel);
         }
-        ModelDevice device = new ModelDevice(specs, random.nextInt(65_536));
-        device.handle = engine.addDevice(ports -> {
+        ModelDevice device = new ModelDevice(specs, random.nextInt(65_536), random.nextInt(regions));
+        device.handle = engine.addDevice(device.region, ports -> {
             int[] inputs = new int[specs.length];
             for (int i = 0; i < specs.length; i++) {
                 if (specs[i].direction() == PortSpec.Direction.INPUT) {
@@ -147,14 +173,16 @@ class SignalEngineModelTest {
 
     private static final class ModelDevice {
         final PortSpec[] specs;
+        final int region;
         int offset;
         SignalDevice handle;
         /** Values driving the network now, and those computed for the next step. */
         int[] driven;
         int[] next;
 
-        ModelDevice(PortSpec[] specs, int offset) {
+        ModelDevice(PortSpec[] specs, int offset, int region) {
             this.specs = specs;
+            this.region = region;
             this.offset = offset;
             this.driven = new int[specs.length];
             this.next = new int[specs.length];

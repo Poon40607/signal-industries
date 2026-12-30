@@ -13,10 +13,10 @@ public final class SignalDevice {
     final DeviceLogic.Ports access = new Access();
     boolean removed;
 
-    SignalDevice(SignalEngine engine, DeviceLogic logic, List<PortSpec> specs) {
+    SignalDevice(SignalEngine engine, long region, DeviceLogic logic, List<PortSpec> specs) {
         this.engine = engine;
         this.logic = Objects.requireNonNull(logic);
-        this.ports = specs.stream().map(spec -> new Port(engine, this, spec)).toList();
+        this.ports = specs.stream().map(spec -> new Port(engine, region, this, spec)).toList();
     }
 
     /** The graph node to connect cables to, in the order the ports were declared. */

@@ -14,6 +14,8 @@ so the compiler should enforce both rules.
   compile. `main` depends on `core`, never the reverse, and the JAR contains both.
 - Loom's `splitEnvironmentSourceSets()` hides client-only Minecraft classes from `main`.
 - `gametest` and `datagen` are separate source sets with their own mod ids, so neither ships.
+- `benchmark` depends only on `core`. Its large factory is also used by `test` and `gametest`, and it
+  does not ship either.
 
 A Gradle subproject for `core` would enforce the same rule, but needs extra setup for packaging and
 for Loom's development launches. It becomes worthwhile if a second loader or game version is added.

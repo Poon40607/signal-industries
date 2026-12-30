@@ -1,6 +1,8 @@
 package dev.signalindustries;
 
+import dev.signalindustries.registry.ModBlockEntities;
 import dev.signalindustries.registry.ModBlocks;
+import dev.signalindustries.signal.LevelSignals;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.ResourceLocation;
 
@@ -11,6 +13,8 @@ public final class SignalIndustries implements ModInitializer {
     @Override
     public void onInitialize() {
         ModBlocks.initialize();
+        ModBlockEntities.initialize();
+        LevelSignals.initialize();
     }
 
     public static ResourceLocation id(String path) {

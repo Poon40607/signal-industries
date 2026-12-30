@@ -1,9 +1,9 @@
 # Signal Industries
 
 A Fabric mod for Minecraft Java Edition 1.21.1 that is being built, milestone by milestone, into a
-programmable industrial automation sandbox. So far there is one working block and a tested signal
-engine that is not connected to the game yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what
-is done.
+programmable industrial automation sandbox. So far there are signal cables with 16 channels, light,
+soil moisture and temperature sensors, water tanks, pumps, and a redstone output. See
+[PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
 
 ## Requirements
 
@@ -34,6 +34,7 @@ takes several minutes.
 | `.\gradlew.bat runGameTest` | In-game tests on a headless server |
 | `.\gradlew.bat runDatagen` | Rewrites `src/main/generated` after a datagen provider changes |
 | `python tools/generate_textures.py` | Redraws the block textures |
+| `.\gradlew.bat signalBenchmark` | Measures the signal engine with a large factory; see [the results](docs/benchmarks/signal-engine.md) |
 
 ## Launch
 
@@ -57,25 +58,67 @@ The development client has no Minecraft account session, so to join with it, als
 To play outside the development environment, put the JAR and Fabric API in the `mods` folder of a
 Fabric 1.21.1 installation. A dedicated server and every client that joins it both need the mod.
 
-## Try the signal test block
+## Try it
 
-1. Create a creative world with cheats and run `/give @s signal_industries:signal_test_block`, or
-   take the block from the Redstone Blocks tab.
-2. Place it with redstone dust and a lamp next to it.
-3. Right-click it. The level rises by one, another LED lights, and a message such as
-   `Signal: 34952 / 65535 (redstone 8)` appears above the hotbar.
-4. Sneak and right-click with an empty hand to step down. Both directions wrap around.
-5. A comparator facing away from the block outputs the same level.
+All blocks are in the Redstone Blocks tab of the creative inventory. For the first steps, with
+commands:
+
+```
+/give @s signal_industries:signal_test_block
+/give @s signal_industries:signal_cable 64
+/give @s signal_industries:redstone_output
+```
+
+1. Place a signal test block, a few cables in a line, a redstone output at the end, and a redstone
+   lamp next to the output.
+2. Right-click the test block. Its level rises by one, another LED lights, and the output and lamp
+   follow. Sneak and right-click with an empty hand to step down. Both directions wrap around.
+3. Right-click the output with an empty hand. A message such as
+   `Signal: 34952 / 65535 (redstone 8), channel: White` shows the exact value.
+4. Right-click the test block with red dye. It now sends on the red channel, so the output turns
+   off. Dye the output red as well and it turns on again.
+5. Add a second test block and output on another color to the same cable. The two signals do not
+   affect each other. If two sources share a channel, the stronger one wins.
+
+To place a block against a device, sneak while you right-click. Otherwise the click uses the device.
+
+Cables join every signal block next to them. Keep one block of space between lines that should stay
+separate, or give them different channels. Devices do not pass signals through themselves.
+
+### Pump water
+
+1. Place a fluid tank. Stand so that you look along the row you want to build, and place a water pump
+   next to the tank and a second tank behind the pump. The water flows in the direction in which you
+   looked when placing the pump, and the arrows on the pump show it.
+2. Fill the first tank with water buckets.
+3. Sneak and place a signal test block on top of the pump, then raise its level. The pump moves up to
+   one bucket per second, depending on the signal.
+4. Right-click the pump or a tank with an empty hand to see the flow or the amount of water.
+
+A tank also sends its level as a signal. Lead a cable from a tank to the side of the pump, and the
+pump slows down as the tank empties.
+
+### Measure
+
+| Block | Where to place it |
+|---|---|
+| Light sensor | Anywhere; it measures the light above itself |
+| Soil moisture sensor | Under farmland, so that crops can grow above it |
+| Temperature sensor | Anywhere; hot blocks such as lava or a burning furnace and cold ones such as ice count if they touch it |
+
+Right-click a sensor with an empty hand to see its reading. Connect it to a redstone output to switch
+vanilla redstone with it.
 
 ## Source layout
 
 | Folder | Contents | In the JAR |
 |---|---|---|
 | `src/core` | Simulation logic; cannot see Minecraft or Fabric | yes |
-| `src/main` | Blocks and registration, for client and server | yes |
-| `src/client` | Client-only code; does not exist until something needs it | yes |
+| `src/main` | Blocks and their connection to the simulation, for client and server | yes |
+| `src/client` | Client-only code, such as block colors | yes |
 | `src/test` | JUnit tests | no |
 | `src/gametest` | Tests that run inside a Minecraft server | no |
 | `src/datagen` | Generators for models, loot tables and tags | no |
+| `src/benchmark` | A large factory for tests and measurements | no |
 
 The reasons for the main technical choices are in [docs/adr](docs/adr).

@@ -1,0 +1,7 @@
+{
+  "parent": "signal_industries:block/signal_device",
+  "textures": {
+    "end": "signal_industries:block/light_sensor_end",
+    "side": "signal_industries:block/light_sensor_side_12"
+  }
+}

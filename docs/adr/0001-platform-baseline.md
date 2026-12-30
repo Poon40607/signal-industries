@@ -44,5 +44,5 @@ release instead, so that builds are repeatable.
 - Rendering cannot be tested automatically. `AssetFilesTest` covers missing files; appearance needs
   a person to look.
 - Moving to 26.x later means changing registration, networking, rendering and save code. `src/core`
-  would not be affected. The move is cheapest now and gets more expensive from M003 on, when block
-  entities, packets and screens arrive.
+  would not be affected. The move gets more expensive with every milestone. Before M003, the project
+  owner confirmed that the project stays on 1.21.1.

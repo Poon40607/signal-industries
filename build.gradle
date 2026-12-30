@@ -11,6 +11,8 @@ sourceSets {
     // Simulation logic. Has no Minecraft or Fabric on its classpath, so an accidental
     // import of game code is a compile error. See docs/adr/0002-source-set-layout.md
     core
+    // A large factory and the measurements with it. The tests use the same factory.
+    benchmark
 }
 
 loom {
@@ -49,6 +51,10 @@ dependencies {
 
     implementation sourceSets.core.output
 
+    benchmarkImplementation sourceSets.core.output
+    testImplementation sourceSets.benchmark.output
+    gametestImplementation sourceSets.benchmark.output
+
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -82,4 +88,12 @@ sourcesJar {
 
 test {
     useJUnitPlatform()
+}
+
+tasks.register('signalBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measures the signal engine with a large factory. Takes about a minute; close other programs first.'
+    classpath = sourceSets.benchmark.runtimeClasspath
+    mainClass = 'dev.signalindustries.benchmark.SignalBenchmark'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }

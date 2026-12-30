@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "power=0": {
+      "model": "signal_industries:block/temperature_sensor_0"
+    },
+    "power=1": {
+      "model": "signal_industries:block/temperature_sensor_1"
+    },
+    "power=10": {
+      "model": "signal_industries:block/temperature_sensor_10"
+    },
+    "power=11": {
+      "model": "signal_industries:block/temperature_sensor_11"
+    },
+    "power=12": {
+      "model": "signal_industries:block/temperature_sensor_12"
+    },
+    "power=13": {
+      "model": "signal_industries:block/temperature_sensor_13"
+    },
+    "power=14": {
+      "model": "signal_industries:block/temperature_sensor_14"
+    },
+    "power=15": {
+      "model": "signal_industries:block/temperature_sensor_15"
+    },
+    "power=2": {
+      "model": "signal_industries:block/temperature_sensor_2"
+    },
+    "power=3": {
+      "model": "signal_industries:block/temperature_sensor_3"
+    },
+    "power=4": {
+      "model": "signal_industries:block/temperature_sensor_4"
+    },
+    "power=5": {
+      "model": "signal_industries:block/temperature_sensor_5"
+    },
+    "power=6": {
+      "model": "signal_industries:block/temperature_sensor_6"
+    },
+    "power=7": {
+      "model": "signal_industries:block/temperature_sensor_7"
+    },
+    "power=8": {
+      "model": "signal_industries:block/temperature_sensor_8"
+    },
+    "power=9": {
+      "model": "signal_industries:block/temperature_sensor_9"
+    }
+  }
+}

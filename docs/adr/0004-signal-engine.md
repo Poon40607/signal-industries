@@ -43,6 +43,8 @@ takes, so the PLC in M005 needs its own execution limit.
 
 ### Topology changes rebuild only the affected networks
 
+Replaced by [ADR 7](0007-regions-in-signal-networks.md), which rebuilds only parts of a network.
+
 An edit marks the networks it touches as stale. All edits of a tick share one rebuild, so loading a
 chunk full of cables costs one search and not one per cable. An extra connection inside a network
 costs nothing.
@@ -55,7 +57,9 @@ costs nothing.
 
 ## Measurements
 
-One thread, Java 21, on the development machine, 2026-12-30. Median times.
+One thread, Java 21, on the development machine, 2026-12-30. Median times of the first version of the
+engine, with cables only. Later results, with devices, are in
+[the benchmark](../benchmarks/signal-engine.md).
 
 | Case | Time per step |
 |---|---|
@@ -69,6 +73,9 @@ One thread, Java 21, on the development machine, 2026-12-30. Median times.
 
 A game tick has 50 ms. This does not justify faster but more complex methods, such as merging small
 networks into large ones or dynamic connectivity structures.
+
+The stress test behind ADR 7 later showed what this table hides: with 10,000 cables and 500 devices,
+one change exceeds the work limit of a tick five times over.
 
 ## Consequences
 

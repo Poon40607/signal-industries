@@ -6,7 +6,11 @@
   "environment": "*",
   "entrypoints": {
     "fabric-gametest": [
-      "dev.signalindustries.gametest.SignalTestBlockGameTest"
+      "dev.signalindustries.gametest.SensorGameTest",
+      "dev.signalindustries.gametest.LargeFactoryGameTest",
+      "dev.signalindustries.gametest.SignalNetworkGameTest",
+      "dev.signalindustries.gametest.SignalTestBlockGameTest",
+      "dev.signalindustries.gametest.WaterGameTest"
     ]
   },
   "depends": {

@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:block/cube_column",
+  "parent": "signal_industries:block/signal_device",
   "textures": {
     "end": "signal_industries:block/signal_test_block_end",
     "side": "signal_industries:block/signal_test_block_side_9"

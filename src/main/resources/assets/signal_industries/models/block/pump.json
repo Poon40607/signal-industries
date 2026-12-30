@@ -1,0 +1,33 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#side",
+    "channel": "signal_industries:block/channel_marker"
+  },
+  "elements": [
+    {
+      "__comment": "Water flows north. The arrows in the side texture point up, so three of them are turned.",
+      "from": [0, 0, 0],
+      "to": [16, 16, 16],
+      "faces": {
+        "north": {"texture": "#front", "cullface": "north"},
+        "south": {"texture": "#back", "cullface": "south"},
+        "up": {"texture": "#side", "cullface": "up"},
+        "down": {"texture": "#side", "cullface": "down", "rotation": 180},
+        "east": {"texture": "#side", "cullface": "east", "rotation": 90},
+        "west": {"texture": "#side", "cullface": "west", "rotation": 270}
+      }
+    },
+    {
+      "__comment": "Channel marker around the front, tinted by SignalIndustriesClient",
+      "from": [-0.01, -0.01, 1],
+      "to": [16.01, 16.01, 2],
+      "faces": {
+        "up": {"texture": "#channel", "cullface": "up", "tintindex": 0},
+        "down": {"texture": "#channel", "cullface": "down", "tintindex": 0},
+        "east": {"texture": "#channel", "cullface": "east", "tintindex": 0},
+        "west": {"texture": "#channel", "cullface": "west", "tintindex": 0}
+      }
+    }
+  ]
+}

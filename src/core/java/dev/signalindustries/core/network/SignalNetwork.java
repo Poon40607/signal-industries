@@ -1,30 +1,29 @@
 package dev.signalindustries.core.network;
 
-import dev.signalindustries.core.network.PortSpec.Direction;
 import dev.signalindustries.core.signal.AnalogSignal;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * All nodes that are connected to each other, and the value they share on each channel. A network
- * is never edited after it is built: when its topology changes it becomes stale and is replaced.
+ * Fragments that are connected to each other, and the value they share on each channel. A network
+ * is never edited after it is built: when its fragments change it becomes stale and is replaced.
  */
 final class SignalNetwork {
-    final List<SignalNode> nodes = new ArrayList<>();
+    final List<Fragment> fragments = new ArrayList<>(2);
 
     /** Only channels that a port uses have an entry. */
     final Channel[] channels = new Channel[SignalEngine.CHANNELS];
 
     boolean stale;
 
-    void add(SignalNode node) {
-        nodes.add(node);
-        if (node instanceof Port port) {
-            Channel channel = channels[port.spec.channel()];
-            if (channel == null) {
-                channel = channels[port.spec.channel()] = new Channel();
+    void add(Fragment fragment) {
+        fragments.add(fragment);
+        for (PortGroup group : fragment.groups) {
+            if (channels[group.channel] == null) {
+                channels[group.channel] = new Channel();
             }
-            (port.spec.direction() == Direction.OUTPUT ? channel.outputs : channel.inputs).add(port);
+            group.networkChannel = channels[group.channel];
+            group.networkChannel.groups.add(group);
         }
     }
 
@@ -33,8 +32,7 @@ final class SignalNetwork {
     }
 
     static final class Channel {
-        final List<Port> outputs = new ArrayList<>();
-        final List<Port> inputs = new ArrayList<>();
+        final List<PortGroup> groups = new ArrayList<>(2);
         AnalogSignal value = AnalogSignal.ZERO;
         boolean queued;
     }

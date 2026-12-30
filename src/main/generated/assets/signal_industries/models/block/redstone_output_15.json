@@ -1,0 +1,7 @@
+{
+  "parent": "signal_industries:block/signal_device",
+  "textures": {
+    "end": "signal_industries:block/redstone_output_end",
+    "side": "signal_industries:block/redstone_output_side_15"
+  }
+}

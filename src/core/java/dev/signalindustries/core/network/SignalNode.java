@@ -9,11 +9,14 @@ import java.util.Objects;
 public sealed class SignalNode permits Port {
     final SignalEngine engine;
 
+    /** See {@link SignalEngine#addCable(long)}. */
+    final long region;
+
     /** A list, because a block has at most six neighbours. */
     final List<SignalNode> neighbours = new ArrayList<>(2);
 
     /** Null until the graph has assigned one, and again after removal. */
-    SignalNetwork network;
+    Fragment fragment;
 
     /** Whether the graph contains this node. Lags behind {@link #removed} until the next step. */
     boolean attached;
@@ -21,8 +24,13 @@ public sealed class SignalNode permits Port {
     /** Set as soon as the caller asks for removal. */
     boolean removed;
 
-    SignalNode(SignalEngine engine) {
+    SignalNode(SignalEngine engine, long region) {
         this.engine = engine;
+        this.region = region;
+    }
+
+    final SignalNetwork network() {
+        return fragment == null ? null : fragment.network;
     }
 
     /**
@@ -31,6 +39,7 @@ public sealed class SignalNode permits Port {
      */
     public final AnalogSignal signal(int channel) {
         Objects.checkIndex(channel, SignalEngine.CHANNELS);
+        SignalNetwork network = network();
         return network == null ? AnalogSignal.ZERO : network.signal(channel);
     }
 }

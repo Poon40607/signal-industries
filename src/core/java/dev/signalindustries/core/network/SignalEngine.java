@@ -5,7 +5,6 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
  * Simulates signals on a graph of cables and devices.
@@ -26,9 +25,9 @@ public final class SignalEngine {
     public static final int CHANNELS = 16;
 
     /** The parts of a step, in order. */
-    private enum Phase { TOPOLOGY, REBUILD, OUTPUTS, RESOLVE, EVALUATE, DONE }
+    private enum Phase { TOPOLOGY, REBUILD, OUTPUTS, COMBINE, RESOLVE, EVALUATE, DONE }
 
-    private final NetworkGraph graph = new NetworkGraph();
+    private final NetworkGraph graph = new NetworkGraph(this::combineAllGroups, this::resolveAllChannels);
     private Phase phase = Phase.DONE;
     private boolean ticking;
 
@@ -37,26 +36,43 @@ public final class SignalEngine {
     private int editsInStep;
 
     private final Deque<Port> writtenOutputs = new ArrayDeque<>();
+    /** Groups whose outputs have changed. */
+    private final Deque<PortGroup> uncombined = new ArrayDeque<>();
+    /** Channels in which a group has changed. */
     private final Deque<SignalNetwork.Channel> unresolved = new ArrayDeque<>();
-    private final Consumer<SignalNetwork> onNetworkBuilt = this::resolveAllChannels;
-
-    private SignalNetwork.Channel resolving;
-    private int resolveCursor;
-    private AnalogSignal strongest;
+    /** Progress in the first unresolved channel, which is visited twice, and the strongest value so far. */
+    private int groupCursor;
+    private AnalogSignal strongest = AnalogSignal.ZERO;
 
     /** Devices to evaluate in the current step. */
     private LinkedHashSet<SignalDevice> ready = new LinkedHashSet<>();
     /** Devices to evaluate in the next step. */
     private LinkedHashSet<SignalDevice> woken = new LinkedHashSet<>();
 
+    /** Adds a cable to region 0. */
     public SignalNode addCable() {
-        SignalNode cable = new SignalNode(this);
+        return addCable(0);
+    }
+
+    /**
+     * Regions make changes to large networks fast and have no other effect. Give nodes that are
+     * close together the same number, so that most connections stay inside a region. A change costs
+     * about the size of its region plus the number of regions that the network touches.
+     */
+    public SignalNode addCable(long region) {
+        SignalNode cable = new SignalNode(this, region);
         edits.add(() -> graph.add(cable));
         return cable;
     }
 
+    /** Adds a device to region 0. */
     public SignalDevice addDevice(DeviceLogic logic, PortSpec... ports) {
-        SignalDevice device = new SignalDevice(this, logic, List.of(ports));
+        return addDevice(0, logic, ports);
+    }
+
+    /** @param region see {@link #addCable(long)} */
+    public SignalDevice addDevice(long region, DeviceLogic logic, PortSpec... ports) {
+        SignalDevice device = new SignalDevice(this, region, logic, List.of(ports));
         device.ports.forEach(port -> edits.add(() -> graph.add(port)));
         woken.add(device);
         return device;
@@ -108,7 +124,8 @@ public final class SignalEngine {
      * Starts a step, or continues the one in progress.
      *
      * @param maxWork limit in units of roughly one node, connection or port visited. It can be
-     *     exceeded by the size of the last item: one node's connections or one device's ports.
+     *     exceeded by the size of the last item: one node's connections, one device's ports, or what a
+     *     network has in one region, such as its inputs on one channel.
      * @return true if the step was completed
      */
     public boolean tick(int maxWork) {
@@ -128,7 +145,7 @@ public final class SignalEngine {
                 if (!hasWork()) {
                     phase = Phase.values()[phase.ordinal() + 1];
                 } else if (remaining > 0) {
-                    remaining -= doNextItem();
+                    remaining -= doNextItem(remaining);
                 } else {
                     return false;
                 }
@@ -153,18 +170,21 @@ public final class SignalEngine {
             case TOPOLOGY -> editsInStep > 0;
             case REBUILD -> graph.needsRebuild();
             case OUTPUTS -> !writtenOutputs.isEmpty();
-            case RESOLVE -> resolving != null || !unresolved.isEmpty();
+            case COMBINE -> !uncombined.isEmpty();
+            case RESOLVE -> !unresolved.isEmpty();
             case EVALUATE -> !ready.isEmpty();
             case DONE -> false;
         };
     }
 
-    private int doNextItem() {
+    /** Returns the work done. */
+    private int doNextItem(int maxWork) {
         return switch (phase) {
             case TOPOLOGY -> applyNextEdit();
-            case REBUILD -> graph.rebuildNext(onNetworkBuilt);
+            case REBUILD -> graph.rebuildNext();
             case OUTPUTS -> applyNextOutput();
-            case RESOLVE -> resolveNextPort();
+            case COMBINE -> combineNextGroup();
+            case RESOLVE -> resolveNextChannel(maxWork);
             case EVALUATE -> evaluateNextDevice();
             case DONE -> throw new IllegalStateException();
         };
@@ -174,6 +194,17 @@ public final class SignalEngine {
         editsInStep--;
         edits.remove().run();
         return 1;
+    }
+
+    private void combineAllGroups(Fragment fragment) {
+        fragment.groups.forEach(this::combineLater);
+    }
+
+    private void combineLater(PortGroup group) {
+        if (!group.queued) {
+            group.queued = true;
+            uncombined.add(group);
+        }
     }
 
     private void resolveAllChannels(SignalNetwork network) {
@@ -195,40 +226,69 @@ public final class SignalEngine {
         Port port = writtenOutputs.remove();
         port.value = port.staged;
         port.staged = null;
-        if (port.network != null) {
-            resolveLater(port.network.channels[port.spec.channel()]);
-        }
-        return 1;
-    }
-
-    /** Visits all outputs of a channel to find the strongest, then hands the result to its inputs. */
-    private int resolveNextPort() {
-        if (resolving == null) {
-            resolving = unresolved.remove();
-            resolving.queued = false;
-            resolveCursor = 0;
-            strongest = AnalogSignal.ZERO;
-        }
-        int outputs = resolving.outputs.size();
-        if (resolveCursor < outputs) {
-            strongest = strongest.max(resolving.outputs.get(resolveCursor).value);
-        } else {
-            resolving.value = strongest;
-            if (resolveCursor - outputs < resolving.inputs.size()) {
-                deliver(resolving.inputs.get(resolveCursor - outputs), strongest);
+        if (port.fragment != null) {
+            if (port.group.outputs.size() == 1) {
+                setStrongest(port.group, port.value);
             } else {
-                resolving = null;
+                combineLater(port.group);
             }
         }
-        resolveCursor++;
         return 1;
     }
 
-    private void deliver(Port input, AnalogSignal value) {
-        if (!input.value.equals(value)) {
-            input.value = value;
-            ready.add(input.device);
+    private void setStrongest(PortGroup group, AnalogSignal value) {
+        if (!group.strongest.equals(value)) {
+            group.strongest = value;
+            resolveLater(group.networkChannel);
         }
+    }
+
+    /** Finds the strongest output of a group. */
+    private int combineNextGroup() {
+        PortGroup group = uncombined.remove();
+        group.queued = false;
+        AnalogSignal value = AnalogSignal.ZERO;
+        for (Port output : group.outputs) {
+            value = value.max(output.value);
+        }
+        setStrongest(group, value);
+        return 1 + group.outputs.size();
+    }
+
+    /** Finds the strongest group of a channel, then goes through all groups again to deliver the result. */
+    private int resolveNextChannel(int maxWork) {
+        SignalNetwork.Channel channel = unresolved.peek();
+        int groups = channel.groups.size();
+        int work = 0;
+        for (; groupCursor < groups && work < maxWork; groupCursor++, work++) {
+            strongest = strongest.max(channel.groups.get(groupCursor).strongest);
+        }
+        for (; groupCursor >= groups && groupCursor < 2 * groups && work < maxWork; groupCursor++) {
+            work += 1 + deliver(channel.groups.get(groupCursor - groups), strongest);
+        }
+        if (groupCursor == 2 * groups) {
+            channel.value = strongest;
+            channel.queued = false;
+            unresolved.remove();
+            groupCursor = 0;
+            strongest = AnalogSignal.ZERO;
+        }
+        return work;
+    }
+
+    /** Returns the number of ports visited. */
+    private int deliver(PortGroup group, AnalogSignal value) {
+        if (value.equals(group.delivered)) {
+            return 0;
+        }
+        group.delivered = value;
+        for (Port input : group.inputs) {
+            if (!input.value.equals(value)) {
+                input.value = value;
+                ready.add(input.device);
+            }
+        }
+        return group.inputs.size();
     }
 
     private int evaluateNextDevice() {

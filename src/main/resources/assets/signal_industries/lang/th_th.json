@@ -1,4 +1,19 @@
 {
+  "block.signal_industries.fluid_tank": "ถังของเหลว",
+  "block.signal_industries.light_sensor": "เซนเซอร์แสง",
+  "block.signal_industries.redstone_output": "เอาต์พุตเรดสโตน",
+  "block.signal_industries.signal_cable": "สายสัญญาณ",
   "block.signal_industries.signal_test_block": "บล็อกทดสอบสัญญาณ",
-  "message.signal_industries.signal_test_block.level": "สัญญาณ: %1$s / %2$s (เรดสโตน %3$s)"
+  "block.signal_industries.soil_moisture_sensor": "เซนเซอร์ความชื้นในดิน",
+  "block.signal_industries.temperature_sensor": "เซนเซอร์อุณหภูมิ",
+  "block.signal_industries.water_pump": "ปั๊มน้ำ",
+  "message.signal_industries.channel": "ช่องสัญญาณ: %1$s",
+  "message.signal_industries.light": "แสง: %1$s",
+  "message.signal_industries.moisture": "ความชื้นในดิน: %1$s / %2$s",
+  "message.signal_industries.no_farmland": "ไม่มีดินเพาะปลูกด้านบน",
+  "message.signal_industries.pump": "อัตราการไหล: %1$s mB/s",
+  "message.signal_industries.reading": "%1$s (สัญญาณ %2$s, ช่อง: %3$s)",
+  "message.signal_industries.signal": "สัญญาณ: %1$s / %2$s (เรดสโตน %3$s), ช่อง: %4$s",
+  "message.signal_industries.tank": "น้ำ: %1$s / %2$s mB",
+  "message.signal_industries.temperature": "อุณหภูมิ: %1$s °C"
 }

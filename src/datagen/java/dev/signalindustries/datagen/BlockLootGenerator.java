@@ -13,6 +13,13 @@ final class BlockLootGenerator extends FabricBlockLootTableProvider {
 
     @Override
     public void generate() {
+        dropSelf(ModBlocks.SIGNAL_CABLE);
         dropSelf(ModBlocks.SIGNAL_TEST_BLOCK);
+        dropSelf(ModBlocks.REDSTONE_OUTPUT);
+        dropSelf(ModBlocks.LIGHT_SENSOR);
+        dropSelf(ModBlocks.SOIL_MOISTURE_SENSOR);
+        dropSelf(ModBlocks.TEMPERATURE_SENSOR);
+        dropSelf(ModBlocks.FLUID_TANK);
+        dropSelf(ModBlocks.WATER_PUMP);
     }
 }

@@ -1,0 +1,48 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#end",
+    "channel": "signal_industries:block/channel_marker"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [16, 16, 16],
+      "faces": {
+        "north": {"texture": "#side", "cullface": "north"},
+        "east": {"texture": "#side", "cullface": "east"},
+        "south": {"texture": "#side", "cullface": "south"},
+        "west": {"texture": "#side", "cullface": "west"},
+        "up": {"texture": "#end", "cullface": "up"},
+        "down": {"texture": "#end", "cullface": "down"}
+      }
+    },
+    {
+      "__comment": "Channel marker on the top and bottom, tinted by SignalIndustriesClient",
+      "from": [6, -0.01, 6],
+      "to": [10, 16.01, 10],
+      "faces": {
+        "up": {"texture": "#channel", "cullface": "up", "tintindex": 0},
+        "down": {"texture": "#channel", "cullface": "down", "tintindex": 0}
+      }
+    },
+    {
+      "__comment": "Channel marker above the display, north and south",
+      "from": [1, 14, -0.01],
+      "to": [15, 15, 16.01],
+      "faces": {
+        "north": {"texture": "#channel", "cullface": "north", "tintindex": 0},
+        "south": {"texture": "#channel", "cullface": "south", "tintindex": 0}
+      }
+    },
+    {
+      "__comment": "Channel marker above the display, east and west",
+      "from": [-0.01, 14, 1],
+      "to": [16.01, 15, 15],
+      "faces": {
+        "east": {"texture": "#channel", "cullface": "east", "tintindex": 0},
+        "west": {"texture": "#channel", "cullface": "west", "tintindex": 0}
+      }
+    }
+  ]
+}
