@@ -20,10 +20,13 @@ public final class LightSensorBlock extends SensorBlock {
     }
 
     @Override
-    protected Measurement measure(ServerLevel level, BlockPos pos) {
+    protected AnalogSignal measure(ServerLevel level, BlockPos pos) {
         // The level that decides whether monsters spawn. It includes the time of day and the weather.
-        int light = level.getMaxLocalRawBrightness(pos.above());
-        return new Measurement(AnalogSignal.fromRedstone(light),
-            Component.translatable("message.signal_industries.light", light));
+        return AnalogSignal.fromRedstone(level.getMaxLocalRawBrightness(pos.above()));
+    }
+
+    @Override
+    public Component meaning(AnalogSignal signal) {
+        return Component.translatable("message.signal_industries.light", signal.toRedstone());
     }
 }

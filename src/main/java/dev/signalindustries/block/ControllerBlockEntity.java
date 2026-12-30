@@ -106,7 +106,7 @@ public final class ControllerBlockEntity extends BlockEntity implements Extended
         // There is no part yet while the chunk is loading. The part asks for the program then.
         ControllerPart part = part();
         if (part != null) {
-            part.start(program);
+            part.start(this);
         }
     }
 

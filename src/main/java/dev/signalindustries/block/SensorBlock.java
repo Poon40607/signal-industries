@@ -28,11 +28,7 @@ public abstract class SensorBlock extends LevelDeviceBlock {
         super(properties);
     }
 
-    /** @param meaning what the signal stands for, to show to players */
-    protected record Measurement(AnalogSignal signal, Component meaning) {
-    }
-
-    protected abstract Measurement measure(ServerLevel level, BlockPos pos);
+    protected abstract AnalogSignal measure(ServerLevel level, BlockPos pos);
 
     @Override
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
@@ -40,12 +36,13 @@ public abstract class SensorBlock extends LevelDeviceBlock {
         level.scheduleTick(pos, this, SAMPLE_TICKS);
     }
 
-    protected final Measurement sample(BlockState state, ServerLevel level, BlockPos pos) {
-        Measurement measurement = measure(level, pos);
+    /** The display and comparators keep showing the measurement when a player has set a manual signal. */
+    protected final AnalogSignal sample(BlockState state, ServerLevel level, BlockPos pos) {
+        AnalogSignal measurement = measure(level, pos);
         if (LevelSignals.of(level).part(pos) instanceof SourcePart part) {
-            part.setSignal(measurement.signal());
+            part.setSignal(measurement);
         }
-        int power = measurement.signal().toRedstone();
+        int power = measurement.toRedstone();
         if (power != state.getValue(POWER)) {
             level.setBlock(pos, state.setValue(POWER, power), Block.UPDATE_ALL);
         }
@@ -54,14 +51,14 @@ public abstract class SensorBlock extends LevelDeviceBlock {
 
     @Override
     protected Component use(BlockState state, ServerLevel level, BlockPos pos, Player player) {
-        Measurement measurement = sample(state, level, pos);
-        return describe(state, measurement.signal(), measurement.meaning());
+        AnalogSignal measurement = sample(state, level, pos);
+        return describe(state, measurement, meaning(measurement));
     }
 
     /** Runs when the block is placed, gets another channel or is loaded, so it needs a measurement. */
     @Override
     public final SignalPart createPart(SignalEngine engine, ServerLevel level, BlockPos pos, BlockState state) {
         level.scheduleTick(pos, this, 1);
-        return new SourcePart(engine, pos, state, AnalogSignal.fromRedstone(state.getValue(POWER)));
+        return new SourcePart(engine, pos, state, AnalogSignal.fromRedstone(state.getValue(POWER)), false);
     }
 }

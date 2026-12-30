@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "front": "signal_industries:block/scada_terminal_front",
+    "side": "signal_industries:block/scada_terminal_side",
+    "top": "signal_industries:block/scada_terminal_end"
+  }
+}

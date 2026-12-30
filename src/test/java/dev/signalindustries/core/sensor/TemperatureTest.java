@@ -25,4 +25,10 @@ class TemperatureTest {
     void signalCoversTheSensorRange(double celsius, int expected) {
         assertEquals(expected, Temperature.toSignal(celsius).value());
     }
+
+    @ParameterizedTest
+    @CsvSource({"-50", "-22.9", "0", "17.5", "50", "150"})
+    void signalCanBeConvertedBack(double celsius) {
+        assertEquals(celsius, Temperature.fromSignal(Temperature.toSignal(celsius)), 0.01);
+    }
 }

@@ -3,6 +3,7 @@ package dev.signalindustries.registry;
 import dev.signalindustries.SignalIndustries;
 import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.block.FluidTankBlockEntity;
+import dev.signalindustries.block.TerminalBlockEntity;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,6 +17,9 @@ public final class ModBlockEntities {
     public static final BlockEntityType<ControllerBlockEntity> PROGRAMMABLE_CONTROLLER = Registry.register(
         BuiltInRegistries.BLOCK_ENTITY_TYPE, SignalIndustries.id("programmable_controller"),
         BlockEntityType.Builder.of(ControllerBlockEntity::new, ModBlocks.PROGRAMMABLE_CONTROLLER).build());
+    public static final BlockEntityType<TerminalBlockEntity> SCADA_TERMINAL = Registry.register(
+        BuiltInRegistries.BLOCK_ENTITY_TYPE, SignalIndustries.id("scada_terminal"),
+        BlockEntityType.Builder.of(TerminalBlockEntity::new, ModBlocks.SCADA_TERMINAL).build());
 
     private ModBlockEntities() {
     }

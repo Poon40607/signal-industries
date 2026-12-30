@@ -42,8 +42,9 @@ class AssetFilesTest {
     private static final String NAMESPACE = "signal_industries:";
     private static final Set<String> VANILLA_TEXTURES = Set.of("minecraft:block/water_still");
     /** Vanilla models that bring the geometry, with the textures they need. */
-    private static final Map<String, Set<String>> VANILLA_GEOMETRY =
-        Map.of("minecraft:block/cube_column", Set.of("#side", "#end"));
+    private static final Map<String, Set<String>> VANILLA_GEOMETRY = Map.of(
+        "minecraft:block/cube_column", Set.of("#side", "#end"),
+        "minecraft:block/orientable", Set.of("#front", "#side", "#top"));
     /** A placeholder in a translated text, such as %1$s. */
     private static final Pattern PLACEHOLDER = Pattern.compile("%\\d\\$s");
     private static final String ASSETS = "/assets/signal_industries/";

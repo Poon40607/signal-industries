@@ -19,7 +19,7 @@ final class BlockTagGenerator extends FabricTagProvider.BlockTagProvider {
         getOrCreateTagBuilder(BlockTags.MINEABLE_WITH_PICKAXE)
             .add(ModBlocks.SIGNAL_TEST_BLOCK, ModBlocks.REDSTONE_OUTPUT, ModBlocks.LIGHT_SENSOR,
                 ModBlocks.SOIL_MOISTURE_SENSOR, ModBlocks.TEMPERATURE_SENSOR, ModBlocks.FLUID_TANK, ModBlocks.WATER_PUMP,
-                ModBlocks.PROGRAMMABLE_CONTROLLER);
+                ModBlocks.PROGRAMMABLE_CONTROLLER, ModBlocks.SCADA_TERMINAL);
         // "Force" only skips the check that this mod defines the vanilla tags itself.
         getOrCreateTagBuilder(ModTags.HEAT_SOURCES)
             .add(Blocks.LAVA, Blocks.MAGMA_BLOCK, Blocks.FURNACE, Blocks.BLAST_FURNACE, Blocks.SMOKER)

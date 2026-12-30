@@ -27,6 +27,7 @@ final class BlockLootGenerator extends FabricBlockLootTableProvider {
         dropSelf(ModBlocks.TEMPERATURE_SENSOR);
         dropSelf(ModBlocks.FLUID_TANK);
         dropSelf(ModBlocks.WATER_PUMP);
+        dropSelf(ModBlocks.SCADA_TERMINAL);
         add(ModBlocks.PROGRAMMABLE_CONTROLLER, this::dropWithProgram);
     }
 

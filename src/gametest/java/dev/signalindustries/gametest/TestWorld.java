@@ -6,6 +6,8 @@ import dev.signalindustries.signal.LevelSignals;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ChunkLevel;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.ChunkPos;
@@ -14,6 +16,12 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** What the game tests share. */
 final class TestWorld {
+    /**
+     * Chunks around a loaded one stay in memory, and their blocks stay connected. This is the distance to
+     * the closest chunk that is really unloaded while a forced one stays.
+     */
+    static final int UNLOAD_DISTANCE = ChunkLevel.MAX_LEVEL - ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING) + 1;
+
     private TestWorld() {
     }
 
@@ -37,6 +45,14 @@ final class TestWorld {
     static ChunkPos remoteChunk(GameTestHelper helper, int distance) {
         ChunkPos here = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
         return new ChunkPos(here.x + distance, here.z);
+    }
+
+    /** Forcing a chunk also loads those up to two chunks away. */
+    static void forceChunks(ServerLevel level, ChunkPos from, ChunkPos to, boolean forced) {
+        for (int x = from.x; x < to.x; x += 5) {
+            level.setChunkForced(x, from.z, forced);
+        }
+        level.setChunkForced(to.x, to.z, forced);
     }
 
     /**

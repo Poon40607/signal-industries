@@ -2,10 +2,14 @@ package dev.signalindustries.signal;
 
 import dev.signalindustries.core.network.SignalEngine;
 import dev.signalindustries.core.network.SignalNode;
+import dev.signalindustries.core.scada.PlantSearch;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Queue;
+import java.util.function.LongConsumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
@@ -24,13 +28,17 @@ import org.jetbrains.annotations.Nullable;
  * Keeps the {@link SignalEngine} of one dimension in line with the signal blocks in its loaded
  * chunks.
  *
- * <p>Nothing here is saved, because the blocks in the world are the source of truth. Neighbours are
- * looked up in this index and never in the level: asking the level about a position in an unloaded
- * chunk would load that chunk. See docs/adr/0005-signal-blocks.md.
+ * <p>Only the {@link DeviceSettings} are saved, because for everything else the blocks in the world are
+ * the source of truth. Neighbours are looked up in this index and never in the level: asking the level
+ * about a position in an unloaded chunk would load that chunk. See docs/adr/0005-signal-blocks.md.
  */
 public final class LevelSignals {
     /** Usually takes 0.2 to 0.6 ms on the development machine; see docs/benchmarks/signal-engine.md. */
     private static final int MAX_WORK_PER_TICK = 10_000;
+    /** Blocks, for the searches of all terminals together. About 1 ms; see docs/benchmarks/scada-terminal.md. */
+    private static final int MAX_SEARCHED_BLOCKS_PER_TICK = 2_000;
+
+    private static final Direction[] SIDES = Direction.values();
 
     private static final Map<ServerLevel, LevelSignals> INSTANCES = new IdentityHashMap<>();
 
@@ -38,9 +46,14 @@ public final class LevelSignals {
     private final SignalEngine engine = new SignalEngine();
     /** Chunk position to block position to part. */
     private final Long2ObjectMap<Long2ObjectMap<SignalPart>> chunks = new Long2ObjectOpenHashMap<>();
+    private final SavedDeviceSettings settings;
+
+    private final Queue<PlantSearch> searches = new ArrayDeque<>();
+    private int changes;
 
     private LevelSignals(ServerLevel level) {
         this.level = level;
+        this.settings = SavedDeviceSettings.of(level);
     }
 
     public static void initialize() {
@@ -56,7 +69,7 @@ public final class LevelSignals {
         ServerTickEvents.END_WORLD_TICK.register(level -> {
             // Respect "/tick freeze".
             if (level.tickRateManager().runsNormally()) {
-                of(level).engine.tick(MAX_WORK_PER_TICK);
+                of(level).tick();
             }
         });
     }
@@ -73,7 +86,83 @@ public final class LevelSignals {
 
     public static void blockRemoved(Level level, BlockPos pos) {
         if (level instanceof ServerLevel serverLevel) {
-            of(serverLevel).remove(pos);
+            LevelSignals signals = of(serverLevel);
+            signals.remove(pos);
+            signals.settings.remove(pos.asLong());
+        }
+    }
+
+    private void tick() {
+        engine.tick(MAX_WORK_PER_TICK);
+        int remaining = MAX_SEARCHED_BLOCKS_PER_TICK;
+        while (remaining > 0 && !searches.isEmpty()) {
+            remaining -= searches.element().run(remaining);
+            if (searches.element().isDone()) {
+                searches.remove();
+            }
+        }
+    }
+
+    /** Starts to look for the devices that are connected with this block. This takes at least until the end of the tick. */
+    public PlantSearch search(BlockPos start, int maxDevices) {
+        PlantSearch search = new PlantSearch(new PlantSearch.Plant() {
+            @Override
+            public void neighbours(long block, LongConsumer result) {
+                forEachNeighbour(block, result);
+            }
+
+            @Override
+            public boolean isDevice(long block) {
+                return part(block) instanceof ObservedPart;
+            }
+        }, start.asLong(), maxDevices);
+        searches.add(search);
+        return search;
+    }
+
+    private void forEachNeighbour(long pos, LongConsumer result) {
+        SignalPart part = part(pos);
+        if (part == null) {
+            return;
+        }
+        for (Direction side : SIDES) {
+            long neighbourPos = BlockPos.offset(pos, side);
+            if (part.node(side) != null) {
+                SignalPart neighbour = part(neighbourPos);
+                if (neighbour != null && neighbour.node(side.getOpposite()) != null) {
+                    result.accept(neighbourPos);
+                }
+            }
+        }
+    }
+
+    /** Another number than before means that signal blocks were added or removed. */
+    public int changes() {
+        return changes;
+    }
+
+    /** Another number than before means that the settings of a device have changed. */
+    public int settingsChanges() {
+        return settings.changes();
+    }
+
+    /** The defaults if the players have not changed anything. */
+    public DeviceSettings settings(long pos) {
+        return settings.get(pos);
+    }
+
+    /** Saves the settings of a device and applies them. */
+    public void configure(long pos, DeviceSettings newSettings) {
+        if (!(part(pos) instanceof ObservedPart part)) {
+            throw new IllegalArgumentException("There is no device at " + BlockPos.of(pos));
+        }
+        settings.put(pos, newSettings);
+        applySettings(pos, part);
+    }
+
+    private void applySettings(long pos, SignalPart part) {
+        if (part instanceof DevicePart device) {
+            device.setManualSignal(settings.get(pos).manualSignal());
         }
     }
 
@@ -85,8 +174,18 @@ public final class LevelSignals {
     /** Null if there is no signal block at this position or its chunk is not loaded. */
     @Nullable
     public SignalPart part(BlockPos pos) {
-        Long2ObjectMap<SignalPart> parts = chunks.get(ChunkPos.asLong(pos));
-        return parts == null ? null : parts.get(pos.asLong());
+        return part(pos.asLong());
+    }
+
+    /** @param pos see {@link BlockPos#asLong()} */
+    @Nullable
+    public SignalPart part(long pos) {
+        Long2ObjectMap<SignalPart> parts = chunks.get(chunk(pos));
+        return parts == null ? null : parts.get(pos);
+    }
+
+    static long chunk(long pos) {
+        return ChunkPos.asLong(SectionPos.blockToSectionCoord(BlockPos.getX(pos)), SectionPos.blockToSectionCoord(BlockPos.getZ(pos)));
     }
 
     /** Returns the part if one had to be created. */
@@ -101,8 +200,10 @@ public final class LevelSignals {
         }
 
         SignalPart part = ((SignalBlock) state.getBlock()).createPart(engine, level, pos.immutable(), state);
+        changes++;
         chunks.computeIfAbsent(ChunkPos.asLong(pos), key -> new Long2ObjectOpenHashMap<>()).put(pos.asLong(), part);
-        for (Direction side : Direction.values()) {
+        applySettings(pos.asLong(), part);
+        for (Direction side : SIDES) {
             SignalPart neighbour = part(pos.relative(side));
             if (neighbour != null) {
                 connect(part.node(side), neighbour.node(side.getOpposite()));
@@ -122,6 +223,7 @@ public final class LevelSignals {
         Long2ObjectMap<SignalPart> parts = chunks.get(chunk);
         SignalPart part = parts == null ? null : parts.remove(pos.asLong());
         if (part != null) {
+            changes++;
             part.remove();
             if (parts.isEmpty()) {
                 chunks.remove(chunk);
@@ -149,11 +251,14 @@ public final class LevelSignals {
                 }
             }
         }
+        // Other programs can edit saved worlds, and after a crash the chunk can be older than the settings.
+        settings.removeInChunk(chunk.getPos().toLong(), pos -> !(part(pos) instanceof ObservedPart));
     }
 
     private void unload(ChunkPos chunk) {
         Long2ObjectMap<SignalPart> parts = chunks.remove(chunk.toLong());
         if (parts != null) {
+            changes++;
             parts.values().forEach(SignalPart::remove);
         }
     }

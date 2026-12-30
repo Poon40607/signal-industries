@@ -1,52 +1,49 @@
 package dev.signalindustries.block;
 
 import dev.signalindustries.core.network.SignalEngine;
-import dev.signalindustries.core.network.SignalNode;
-import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramDevice;
 import dev.signalindustries.core.plc.ProgramRun;
+import dev.signalindustries.core.scada.Status;
+import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.signal.LevelSignals;
-import dev.signalindustries.signal.SignalPart;
-import java.util.ArrayList;
-import java.util.List;
+import dev.signalindustries.signal.ObservedPart;
+import dev.signalindustries.signal.SideCables;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Connects one controller with its neighbours and runs its program.
- *
- * <p>Each side has a cable node of its own. The neighbours connect to these, so a new program with other
- * channels does not change any connection between blocks.
+ * Connects one controller with its neighbours and runs its program. The neighbours connect to the cables, so
+ * a new program with other channels does not change any connection between blocks.
  */
-final class ControllerPart implements SignalPart {
+final class ControllerPart extends SideCables implements ObservedPart {
     private final SignalEngine engine;
     private final ServerLevel level;
     private final BlockPos pos;
-    private final List<SignalNode> sides = new ArrayList<>();
+    /** Null until it has started for the first time. */
+    @Nullable
+    private ControllerBlockEntity controller;
     @Nullable
     private ProgramDevice device;
 
     ControllerPart(SignalEngine engine, ServerLevel level, BlockPos pos) {
+        super(engine, pos, ModBlocks.PROGRAMMABLE_CONTROLLER);
         this.engine = engine;
         this.level = level;
         this.pos = pos;
-        for (int i = 0; i < Direction.values().length; i++) {
-            sides.add(engine.addCable(LevelSignals.region(pos)));
-        }
     }
 
-    /** Stops the current program. Starts the new one, if there is one, with fresh variables. */
-    void start(@Nullable Program program) {
+    /** Stops the current program. Starts the one of this controller, if there is one, with fresh variables. */
+    void start(ControllerBlockEntity controller) {
+        this.controller = controller;
         if (device != null) {
             device.remove();
         }
-        device = program == null ? null
-            : new ProgramDevice(engine, LevelSignals.region(pos), sides, program, this::updateLamp);
+        device = controller.program() == null ? null
+            : new ProgramDevice(engine, LevelSignals.region(pos), cables(), controller.program(), this::updateLamp);
         updateLamp();
     }
 
@@ -62,19 +59,38 @@ final class ControllerPart implements SignalPart {
     }
 
     @Override
-    public SignalNode node(Direction side) {
-        return sides.get(side.ordinal());
+    public BlockState type() {
+        return ModBlocks.PROGRAMMABLE_CONTROLLER.defaultBlockState();
     }
 
     @Override
-    public boolean update(BlockState state) {
-        return state.is(ModBlocks.PROGRAMMABLE_CONTROLLER);
+    public boolean isReady() {
+        return true;
+    }
+
+    /** Its signals belong to the program, so there is not a single one to show. */
+    @Override
+    @Nullable
+    public AnalogSignal signal() {
+        return null;
+    }
+
+    @Override
+    public Status status() {
+        if (controller == null) {
+            return Status.NO_PROGRAM;
+        }
+        return switch (controller.status()) {
+            case EMPTY -> Status.NO_PROGRAM;
+            case RUNNING -> Status.RUNNING;
+            case STOPPED -> Status.STOPPED;
+        };
     }
 
     @Override
     public void loadedFromChunk(LevelChunk chunk) {
-        if (chunk.getBlockEntity(pos) instanceof ControllerBlockEntity controller) {
-            start(controller.program());
+        if (chunk.getBlockEntity(pos) instanceof ControllerBlockEntity loaded) {
+            start(loaded);
         }
     }
 
@@ -83,6 +99,6 @@ final class ControllerPart implements SignalPart {
         if (device != null) {
             device.remove();
         }
-        sides.forEach(engine::removeCable);
+        super.remove();
     }
 }

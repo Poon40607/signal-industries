@@ -9,6 +9,7 @@ import dev.signalindustries.block.SignalCableBlock;
 import dev.signalindustries.block.SignalTestBlock;
 import dev.signalindustries.block.SoilMoistureSensorBlock;
 import dev.signalindustries.block.TemperatureSensorBlock;
+import dev.signalindustries.block.TerminalBlock;
 import dev.signalindustries.block.WaterPumpBlock;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.core.Registry;
@@ -49,6 +50,8 @@ public final class ModBlocks {
         new WaterPumpBlock(deviceProperties()));
     public static final Block PROGRAMMABLE_CONTROLLER = register("programmable_controller",
         new ControllerBlock(deviceProperties()));
+    public static final Block SCADA_TERMINAL = register("scada_terminal",
+        new TerminalBlock(deviceProperties()));
 
     private ModBlocks() {
     }
@@ -65,6 +68,7 @@ public final class ModBlocks {
             entries.accept(FLUID_TANK);
             entries.accept(WATER_PUMP);
             entries.accept(PROGRAMMABLE_CONTROLLER);
+            entries.accept(SCADA_TERMINAL);
         });
     }
 

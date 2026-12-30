@@ -21,10 +21,14 @@ public record AnalogSignal(int value) {
     private static final int UNITS_PER_REDSTONE_LEVEL = MAX_VALUE / MAX_REDSTONE;
 
     public AnalogSignal {
-        if (value < MIN_VALUE || value > MAX_VALUE) {
+        if (!isValid(value)) {
             throw new IllegalArgumentException(
                 "Analog value must be in [" + MIN_VALUE + ", " + MAX_VALUE + "], got " + value);
         }
+    }
+
+    public static boolean isValid(int value) {
+        return value >= MIN_VALUE && value <= MAX_VALUE;
     }
 
     public static AnalogSignal digital(boolean on) {
@@ -66,6 +70,11 @@ public record AnalogSignal(int value) {
     public static AnalogSignal ofMeasurement(double value, double min, double max) {
         double fraction = Math.clamp((value - min) / (max - min), 0.0, 1.0);
         return new AnalogSignal((int) Math.round(fraction * MAX_VALUE));
+    }
+
+    /** Reverses {@link #ofMeasurement}, except for rounding. */
+    public double toMeasurement(double min, double max) {
+        return min + value * (max - min) / MAX_VALUE;
     }
 
     /** Scales this signal to [0, max]. Rounds up, so that only a signal of exactly 0 gives 0. */

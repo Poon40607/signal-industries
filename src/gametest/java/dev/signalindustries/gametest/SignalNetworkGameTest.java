@@ -1,8 +1,10 @@
 package dev.signalindustries.gametest;
 
+import static dev.signalindustries.gametest.TestWorld.UNLOAD_DISTANCE;
 import static dev.signalindustries.gametest.TestWorld.assertLoaded;
 import static dev.signalindustries.gametest.TestWorld.assertTicking;
 import static dev.signalindustries.gametest.TestWorld.device;
+import static dev.signalindustries.gametest.TestWorld.forceChunks;
 import static dev.signalindustries.gametest.TestWorld.remoteChunk;
 
 import dev.signalindustries.block.LevelDeviceBlock;
@@ -21,8 +23,6 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
-import net.minecraft.server.level.ChunkLevel;
-import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
@@ -330,10 +330,7 @@ public final class SignalNetworkGameTest implements FabricGameTest {
     public void networksAcrossChunksFollowLoadingWithoutCausingIt(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos near = remoteChunk(helper, 2000);
-        // Chunks around a loaded one stay in memory, and their blocks stay connected. This is the
-        // closest chunk that is really unloaded while the near one is forced to stay.
-        int distance = ChunkLevel.MAX_LEVEL - ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING) + 1;
-        ChunkPos far = new ChunkPos(near.x + distance, near.z);
+        ChunkPos far = new ChunkPos(near.x + UNLOAD_DISTANCE, near.z);
         BlockPos output = near.getBlockAt(15, 200, 8);
         BlockPos source = far.getBlockAt(1, 200, 8);
         Set<ChunkPos> loadedChunks = new HashSet<>();
@@ -375,14 +372,6 @@ public final class SignalNetworkGameTest implements FabricGameTest {
             .thenWaitUntil(() -> assertRemotePower(helper, output, 13))
             .thenExecute(() -> forceChunks(level, near, far, false))
             .thenSucceed();
-    }
-
-    /** Forcing a chunk also loads those up to two chunks away. */
-    private static void forceChunks(ServerLevel level, ChunkPos from, ChunkPos to, boolean forced) {
-        for (int x = from.x; x < to.x; x += 5) {
-            level.setChunkForced(x, from.z, forced);
-        }
-        level.setChunkForced(to.x, to.z, forced);
     }
 
     private static void placeLine(GameTestHelper helper, int power) {

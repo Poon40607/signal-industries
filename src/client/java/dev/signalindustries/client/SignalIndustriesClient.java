@@ -1,10 +1,13 @@
 package dev.signalindustries.client;
 
 import dev.signalindustries.block.SignalDeviceBlock;
+import dev.signalindustries.menu.TerminalMenu;
+import dev.signalindustries.network.TerminalUpdatePayload;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.registry.ModMenus;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.BiomeColors;
@@ -25,6 +28,13 @@ public final class SignalIndustriesClient implements ClientModInitializer {
             ModBlocks.SOIL_MOISTURE_SENSOR, ModBlocks.TEMPERATURE_SENSOR, ModBlocks.FLUID_TANK, ModBlocks.WATER_PUMP);
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.FLUID_TANK, RenderType.translucent());
         MenuScreens.register(ModMenus.CONTROLLER, ControllerScreen::new);
+        MenuScreens.register(ModMenus.TERMINAL, TerminalScreen::new);
+        ClientPlayNetworking.registerGlobalReceiver(TerminalUpdatePayload.TYPE, (update, context) -> {
+            // The player may have closed the screen while the update was on its way.
+            if (context.player().containerMenu instanceof TerminalMenu menu && menu.containerId == update.containerId()) {
+                menu.receive(update);
+            }
+        });
     }
 
     private static int color(BlockState state, BlockAndTintGetter level, BlockPos pos, int tintIndex) {

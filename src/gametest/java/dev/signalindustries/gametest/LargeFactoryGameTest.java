@@ -11,6 +11,7 @@ import dev.signalindustries.benchmark.FactoryLayout.Kind;
 import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.block.LevelDeviceBlock;
 import dev.signalindustries.block.SignalDeviceBlock;
+import dev.signalindustries.block.TerminalBlockEntity;
 import dev.signalindustries.core.plc.Channels;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.signal.LevelSignals;
@@ -69,10 +70,13 @@ public final class LargeFactoryGameTest implements FabricGameTest {
             .thenExecute(() -> blocks.forEach(b -> level.setBlockAndUpdate(at(center, b), state(b))))
             .thenExecute(() -> logic.forEach(b ->
                 ((ControllerBlockEntity) level.getBlockEntity(at(center, b))).setSource(program(b))))
+            // It shares its cable with the center, so it loses all devices when that breaks.
+            .thenExecute(() -> level.setBlockAndUpdate(center.above(), ModBlocks.SCADA_TERMINAL.defaultBlockState()))
             .thenWaitUntil(() -> assertOutputs(helper, center, false))
             // Programs start a little later than the other devices.
             .thenIdle(40)
             .thenExecuteFor(LOOP_TICKS, () -> loops[0] = assertLoopsRun(helper, center, false, loops[0]))
+            .thenWaitUntil(() -> assertTerminal(helper, center, false))
 
             .thenExecute(() -> start[0] = helper.getTick())
             .thenExecute(() -> level.destroyBlock(center, false))
@@ -80,6 +84,7 @@ public final class LargeFactoryGameTest implements FabricGameTest {
             .thenExecute(() -> assertDelay(helper, "split", start[0], chunks.size()))
             .thenExecute(() -> loops[0] = null)
             .thenExecuteFor(LOOP_TICKS, () -> loops[0] = assertLoopsRun(helper, center, true, loops[0]))
+            .thenWaitUntil(() -> assertTerminal(helper, center, true))
 
             // The chunks unload and load in any order. The outputs must end up right and not just keep their old level.
             .thenExecute(() -> chunks.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false)))
@@ -97,8 +102,17 @@ public final class LargeFactoryGameTest implements FabricGameTest {
             .thenExecute(() -> assertDelay(helper, "repair", start[0], chunks.size()))
             .thenExecute(() -> loops[0] = null)
             .thenExecuteFor(LOOP_TICKS, () -> loops[0] = assertLoopsRun(helper, center, false, loops[0]))
+            .thenWaitUntil(() -> assertTerminal(helper, center, false))
             .thenExecute(() -> chunks.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false)))
             .thenSucceed();
+    }
+
+    private void assertTerminal(GameTestHelper helper, BlockPos center, boolean split) {
+        TerminalBlockEntity terminal = (TerminalBlockEntity) helper.getLevel().getBlockEntity(center.above());
+        Set<Long> expected = split ? Set.of() : blocks.stream().filter(b -> b.kind() != Kind.CABLE)
+            .map(b -> at(center, b).asLong()).collect(Collectors.toSet());
+        helper.assertTrue(Set.copyOf(terminal.devices()).equals(expected),
+            "the terminal knows " + terminal.devices().size() + " of " + expected.size() + " devices");
     }
 
     private static BlockPos at(BlockPos center, Block block) {

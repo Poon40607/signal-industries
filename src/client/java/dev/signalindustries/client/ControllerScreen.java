@@ -1,5 +1,9 @@
 package dev.signalindustries.client;
 
+import static dev.signalindustries.client.WindowFrame.BAD_COLOR;
+import static dev.signalindustries.client.WindowFrame.GOOD_COLOR;
+import static dev.signalindustries.client.WindowFrame.TEXT_COLOR;
+
 import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.core.plc.Channels;
 import dev.signalindustries.core.plc.Program;
@@ -37,10 +41,6 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     private static final int ROW_HEIGHT = 9;
     /** In spaces, for the Tab key. */
     private static final int INDENT = 2;
-
-    private static final int TEXT_COLOR = 0xFF404040;
-    private static final int GOOD_COLOR = 0xFF1F6B2A;
-    private static final int BAD_COLOR = 0xFFA00000;
 
     /** The text in the editor. Survives a change of the window size, which creates a new editor. */
     private String text;
@@ -178,12 +178,7 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int right = leftPos + imageWidth;
-        int bottom = topPos + imageHeight;
-        graphics.fill(leftPos - 1, topPos - 1, right + 1, bottom + 1, 0xFF000000);
-        graphics.fill(leftPos, topPos, right, bottom, 0xFFFFFFFF);
-        graphics.fill(leftPos + 2, topPos + 2, right, bottom, 0xFF555555);
-        graphics.fill(leftPos + 2, topPos + 2, right - 2, bottom - 2, 0xFFC6C6C6);
+        WindowFrame.draw(graphics, leftPos, topPos, imageWidth, imageHeight);
     }
 
     /** Coordinates are relative to the top left corner here. */
@@ -204,8 +199,7 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         graphics.drawString(font, text("signals"), left, 7, TEXT_COLOR, false);
         int y = 20;
         for (Program.Connection connection : connections) {
-            graphics.fill(left, y, left + 7, y + 7, 0xFF373737);
-            graphics.fill(left + 1, y + 1, left + 6, y + 6, DyeColor.byId(connection.channel()).getTextureDiffuseColor());
+            WindowFrame.drawChannel(graphics, left, y, DyeColor.byId(connection.channel()).getTextureDiffuseColor());
             String value = String.valueOf(menu.signal(connection.channel()));
             int valueLeft = right - font.width(value);
             graphics.drawString(font, value, valueLeft, y, TEXT_COLOR, false);

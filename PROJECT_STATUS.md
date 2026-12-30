@@ -10,13 +10,55 @@ Last updated: 2026-12-30
 | M004 Sensors and water pump | done, with the limitations below |
 | M005 PLC language and runtime | done, with the limitations below |
 | M006 PID controller | done, with the limitations below |
-| M007 SCADA interface | not started |
+| M007 SCADA interface | done, with the limitations below |
 | M008 Fault handling and persistence | not started |
 | M009 Multiplayer validation | not started |
 | M010 Performance profiling and release preparation | not started |
 
 The electric motor from the brief belongs to no milestone yet. The project owner decided to build it later,
 on its own.
+
+## M007: what was built
+
+A SCADA terminal: a block that finds every device of a plant by cable, shows their signals and states, keeps a
+history of alarms, and can replace the signal of a device by a manual one. The project owner chose a block
+over an item, access to the whole plant, manual signals that last until someone switches them off, and
+access for everyone who may build. The [guide](docs/scada-terminal.md) is for players, and
+[ADR 11](docs/adr/0011-scada-terminal.md) has the reasons.
+
+| Requirement | Where it is tested |
+|---|---|
+| Devices behind controllers and other devices, loops, a limit on the work and on the list | `PlantSearchTest`, `TerminalGameTest` |
+| The list follows building, breaking and unloading, and never loads a chunk | `TerminalGameTest` |
+| What each machine does, also a pump that has a signal but no water | `TerminalGameTest` |
+| Limits, the margin of an alarm, the history | `AlarmTest`, `TerminalGameTest` |
+| Alarms start and end while nobody has the screen open | `TerminalGameTest` |
+| Manual signals work against a running program and against a sensor, and survive a reload | `TerminalGameTest` |
+| Settings, dashboard and history are saved, and damaged data can be loaded | `SavedDeviceSettingsTest`, `TerminalGameTest` |
+| Requests of players are checked on the server | `TerminalGameTest` |
+| The client knows the same as the server, although it gets only changes | `TerminalGameTest` |
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 434 unit tests, 86 game tests |
+| 22 bugs seeded on purpose in copies of `core/scada` | 21 caught. The last one shows only after 34 years of play in one terminal |
+| 58 bugs seeded in the blocks, the menu and the packets, on real servers | all caught, after the fixes below |
+| Real client, driven by a temporary script | 45 checks pass: placing, all three pages, naming, limits, manual signals, wrong numbers, windows of 320 x 240, 427 x 240 and 640 x 360, English and Thai |
+| Save, quit to title, reload | dashboard, alarms, names and manual signals are kept |
+| `runDatagen` and the texture script run again | identical output |
+| Cost with 500 and 1,000 devices, and size of the packets | measured, see [the results](docs/benchmarks/scada-terminal.md) |
+
+Problems found:
+
+- The terminal asked the level for the block of a device. That loads chunks which Minecraft only keeps in
+  memory, although a terminal must never load any. Parts now know their block themselves.
+- Seven seeded bugs were not caught at first. The tests did not check that the terminal searches again after each
+  kind of change, that a search stops at its limit, that new settings reach a player with an open screen, that a
+  graph gets no sample twice, or that settings without a device are forgotten when a chunk loads. All are covered now.
+- Only the check in the real client showed that the frame around the selected device was 2 pixels off, that a
+  button was too narrow in the smallest window, and that the message of a blocked pump did not fit on the
+  dashboard.
+- Unit tests that start Minecraft wrote log files into the project folder. They now log to the console only.
 
 ## M006: what was built
 
@@ -248,8 +290,16 @@ The client script was a throwaway and is not in the repository.
 - Programs cannot tell a missing signal from the value 0, until M008.
 - Variables, timers, counters, filters and PID controllers start again when the chunk of a controller is
   loaded, until M008. A tank then needs some time to find its level again.
-- PID settings have to be found by trying. There is no automatic tuning, no graph of the values (M007), and no
-  switch to manual control (M007).
+- PID settings have to be found by trying. There is no automatic tuning. The graph of a terminal helps, but it
+  shows only two minutes.
+- The integral of a PID program keeps growing while its pump is in manual mode, so the level swings after
+  the return to automatic.
+- Whoever may build next to one terminal controls the whole plant. Protection mods are not asked for each device.
+- A device that is broken or moved by a piston loses its name, limits and manual signal.
+- Terminals give no alarm for a device that is missing or not loaded, until M008. Alarms cannot be confirmed, make
+  no sound and send no signal.
+- A terminal cannot show or change the values inside a program.
+- Minecraft draws Thai vowels and tone marks next to their letter instead of above it, as in the rest of the game.
 - When the server is overloaded, signals slow down but pumps do not, so a control loop can start to swing.
   That has not been measured.
 - The editor marks only the first mistake. It has no undo, no colors for words, and cannot save a draft
@@ -276,9 +326,11 @@ The client script was a throwaway and is not in the repository.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
 
-## Before starting M007
+## Before starting M008
 
-- Decide what the SCADA interface shows and controls, and from where: a block with a screen, an item, or
-  both.
-- Decide how it finds devices. Programs address them by color only, and channels have no names in the world.
-- Decide who may use manual overrides, and what happens to a program while one is active.
+- Decide what a machine does when its signal is missing: switch off, keep its last value, or a choice for each
+  device. Until now it reads 0, so a pump stops.
+- Decide which values survive a reload: only variables, timers and PID controllers of programs, or also the
+  signals in feedback loops.
+- Decide whether machines can break or wear out, or whether "fault" means only missing signals, stopped programs
+  and blocked pumps.

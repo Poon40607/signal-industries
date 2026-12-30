@@ -1,0 +1,302 @@
+package dev.signalindustries.menu;
+
+import dev.signalindustries.block.TerminalBlockEntity;
+import dev.signalindustries.core.scada.AlarmLimits;
+import dev.signalindustries.core.scada.Reading;
+import dev.signalindustries.core.scada.Trend;
+import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.network.ManualSignalPayload;
+import dev.signalindustries.network.TerminalUpdatePayload;
+import dev.signalindustries.network.TerminalUpdatePayload.Alarms;
+import dev.signalindustries.network.TerminalUpdatePayload.Change;
+import dev.signalindustries.network.TerminalUpdatePayload.Device;
+import dev.signalindustries.network.TerminalUpdatePayload.Plant;
+import dev.signalindustries.network.TerminalUpdatePayload.Samples;
+import dev.signalindustries.registry.ModBlocks;
+import dev.signalindustries.registry.ModMenus;
+import dev.signalindustries.signal.DevicePart;
+import dev.signalindustries.signal.DeviceSettings;
+import dev.signalindustries.signal.LevelSignals;
+import dev.signalindustries.signal.ObservedPart;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.IntStream;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.DataSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Connects the screen of a terminal with the block on the server.
+ *
+ * <p>Vanilla's menu data has a fixed size, but a plant has not. So the server sends
+ * {@link TerminalUpdatePayload}, first with everything and then with what has changed.
+ */
+public final class TerminalMenu extends AbstractContainerMenu {
+    /** The server's answer to a request. */
+    public enum Reply {
+        NONE,
+        ACCEPTED,
+        /** A number is not possible. This mod's screen does not send such a request. */
+        INVALID,
+        /** The device is not connected with this terminal, at least not any more. */
+        NOT_CONNECTED,
+        DASHBOARD_FULL,
+        TOO_FAST
+    }
+
+    private final ContainerLevelAccess access;
+    /** Also counts the replies, so that the client notices the same reply twice. */
+    private final DataSlot reply = addDataSlot(DataSlot.standalone());
+
+    /** Null on the client. */
+    @Nullable
+    private final TerminalBlockEntity terminal;
+    @Nullable
+    private final ServerPlayer player;
+
+    /** On the client, what the server has sent. On the server, what the client knows. */
+    private Plant plant = Plant.UNKNOWN;
+    private Alarms alarms = Alarms.NONE;
+    /** One for each device of the plant. */
+    private List<Reading> readings = new ArrayList<>();
+    /** One for each device on the dashboard. Only on the client. */
+    private List<Trend> trends = List.of();
+
+    private boolean sentAnything;
+    private int sentListRevision;
+    private int sentSettingsChanges;
+    private int sentAlarmRevision;
+    private int sentSampleNumber;
+
+    /** On the server. */
+    public TerminalMenu(int containerId, TerminalBlockEntity terminal, ServerPlayer player) {
+        super(ModMenus.TERMINAL, containerId);
+        this.terminal = terminal;
+        this.player = player;
+        this.access = ContainerLevelAccess.create(terminal.getLevel(), terminal.getBlockPos());
+    }
+
+    /** On the client. */
+    public TerminalMenu(int containerId, Inventory inventory) {
+        super(ModMenus.TERMINAL, containerId);
+        this.terminal = null;
+        this.player = null;
+        this.access = ContainerLevelAccess.NULL;
+    }
+
+    public Plant plant() {
+        return plant;
+    }
+
+    public Alarms alarms() {
+        return alarms;
+    }
+
+    /** One for each device of {@link #plant}, in the same order. */
+    public List<Reading> readings() {
+        return readings;
+    }
+
+    /** One for each device on the dashboard, in the same order. */
+    public List<Trend> trends() {
+        return trends;
+    }
+
+    public Reply reply() {
+        return Reply.values()[reply.get() % Reply.values().length];
+    }
+
+    /** Changes with every reply. */
+    public int replyNumber() {
+        return reply.get();
+    }
+
+    public void reply(Reply newReply) {
+        int replies = reply.get() / Reply.values().length;
+        reply.set((replies + 1) % 1000 * Reply.values().length + newReply.ordinal());
+    }
+
+    /** On the client. */
+    public void receive(TerminalUpdatePayload update) {
+        update.plant().ifPresent(newPlant -> {
+            plant = newPlant;
+            readings = new ArrayList<>(plant.devices().stream().map(device -> Reading.MISSING).toList());
+        });
+        update.trends().ifPresent(samples -> trends = samples.stream().map(list -> {
+            Trend trend = new Trend();
+            list.forEach(trend::add);
+            return trend;
+        }).toList());
+        update.alarms().ifPresent(newAlarms -> alarms = newAlarms);
+        update.samples().ifPresent(samples -> {
+            samples.changes().forEach(change -> readings.set(change.index(), change.reading()));
+            if (samples.extendsTrends()) {
+                for (int i = 0; i < trends.size(); i++) {
+                    trends.get(i).add(reading(plant.dashboard().get(i)).signal());
+                }
+            }
+        });
+    }
+
+    /** The index in the lists of devices and readings, or -1. */
+    public int indexOf(long device) {
+        return IntStream.range(0, plant.devices().size())
+            .filter(i -> plant.devices().get(i).pos() == device).findFirst().orElse(-1);
+    }
+
+    public Reading reading(long device) {
+        int index = indexOf(device);
+        return index < 0 ? Reading.MISSING : readings.get(index);
+    }
+
+    /** Runs every tick on the server. */
+    @Override
+    public void broadcastChanges() {
+        super.broadcastChanges();
+        if (player != null) {
+            nextUpdate().ifPresent(update -> ServerPlayNetworking.send(player, update));
+        }
+    }
+
+    /** What the client does not know yet. Assumes that the client receives it. */
+    public Optional<TerminalUpdatePayload> nextUpdate() {
+        LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
+        Optional<Plant> newPlant = Optional.empty();
+        Optional<List<List<Integer>>> newTrends = Optional.empty();
+        if (!sentAnything || sentListRevision != terminal.listRevision() || sentSettingsChanges != signals.settingsChanges()) {
+            sentListRevision = terminal.listRevision();
+            sentSettingsChanges = signals.settingsChanges();
+            Plant current = currentPlant(signals);
+            if (!sentAnything || !current.dashboard().equals(plant.dashboard())) {
+                newTrends = Optional.of(terminal.trends().stream()
+                    .map(samples -> IntStream.of(samples).boxed().toList()).toList());
+            }
+            // Any building in the dimension starts a search, which usually finds the same devices as before.
+            if (!sentAnything || !current.equals(plant)) {
+                newPlant = Optional.of(current);
+                plant = current;
+                readings = null;
+            }
+        }
+
+        Optional<Alarms> newAlarms = Optional.empty();
+        if (!sentAnything || sentAlarmRevision != terminal.alarmRevision()) {
+            sentAlarmRevision = terminal.alarmRevision();
+            alarms = new Alarms(terminal.activeAlarms(), List.copyOf(terminal.alarms()));
+            newAlarms = Optional.of(alarms);
+        }
+
+        Optional<Samples> samples = Optional.empty();
+        if (readings == null || sentSampleNumber != terminal.sampleNumber()) {
+            boolean extendsTrends = newTrends.isEmpty() && sentSampleNumber != terminal.sampleNumber();
+            samples = Optional.of(new Samples(extendsTrends, updateReadings()));
+            sentSampleNumber = terminal.sampleNumber();
+        }
+
+        sentAnything = true;
+        return newPlant.isEmpty() && newTrends.isEmpty() && newAlarms.isEmpty() && samples.isEmpty() ? Optional.empty()
+            : Optional.of(new TerminalUpdatePayload(containerId, newPlant, newTrends, newAlarms, samples));
+    }
+
+    private Plant currentPlant(LevelSignals signals) {
+        List<Long> dashboard = terminal.dashboard();
+        List<Device> devices = new ArrayList<>();
+        terminal.devices().forEach(device -> devices.add(describe(signals, device)));
+        dashboard.stream().filter(device -> !terminal.isConnected(device))
+            .forEach(device -> devices.add(describe(signals, device)));
+        return new Plant(terminal.isSearching(), terminal.isIncomplete(), devices, dashboard);
+    }
+
+    private Device describe(LevelSignals signals, long device) {
+        BlockState type = signals.part(device) instanceof ObservedPart part ? part.type() : Blocks.AIR.defaultBlockState();
+        DeviceSettings settings = signals.settings(device);
+        return new Device(device, type, settings.name(), settings.limits().low(), settings.limits().high());
+    }
+
+    private List<Change> updateReadings() {
+        List<Change> changes = new ArrayList<>();
+        List<Reading> current = new ArrayList<>(plant.devices().size());
+        for (Device device : plant.devices()) {
+            Reading reading = terminal.reading(device.pos());
+            // The client expects missing devices after it has received a new list.
+            if (!reading.equals(readings == null ? Reading.MISSING : readings.get(current.size()))) {
+                changes.add(new Change(current.size(), reading));
+            }
+            current.add(reading);
+        }
+        readings = current;
+        return changes;
+    }
+
+    /** Handles a request from the player who has this menu open. The caller has checked the player. */
+    public void configure(long device, String name, int low, int high, boolean onDashboard) {
+        if (!AlarmLimits.areValid(low, high)) {
+            reply(Reply.INVALID);
+            return;
+        }
+        LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
+        boolean wasOnDashboard = terminal.dashboard().contains(device);
+        if (!terminal.isConnected(device) || !(signals.part(device) instanceof ObservedPart)) {
+            // The only thing that a player can do with it.
+            if (wasOnDashboard && !onDashboard) {
+                terminal.setOnDashboard(device, false);
+                reply(Reply.ACCEPTED);
+            } else {
+                reply(Reply.NOT_CONNECTED);
+            }
+            return;
+        }
+        if (onDashboard && !wasOnDashboard && terminal.dashboard().size() == TerminalBlockEntity.MAX_DASHBOARD_SIZE) {
+            reply(Reply.DASHBOARD_FULL);
+            return;
+        }
+        terminal.setOnDashboard(device, onDashboard);
+        signals.configure(device,
+            new DeviceSettings(name, new AlarmLimits(low, high), signals.settings(device).manualSignal()));
+        reply(Reply.ACCEPTED);
+    }
+
+    /**
+     * Handles a request from the player who has this menu open. The caller has checked the player.
+     *
+     * @param signal can be {@link ManualSignalPayload#AUTOMATIC}
+     */
+    public void setManualSignal(long device, int signal) {
+        LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
+        if (signal != ManualSignalPayload.AUTOMATIC && !AnalogSignal.isValid(signal)) {
+            reply(Reply.INVALID);
+        } else if (!terminal.isConnected(device) || !(signals.part(device) instanceof DevicePart)) {
+            reply(Reply.NOT_CONNECTED);
+        } else {
+            signals.configure(device, signals.settings(device).withManualSignal(
+                signal == ManualSignalPayload.AUTOMATIC ? null : new AnalogSignal(signal)));
+            reply(Reply.ACCEPTED);
+        }
+    }
+
+    /** Minecraft closes the screen when this is false, for example because the player walked away. */
+    @Override
+    public boolean stillValid(Player player) {
+        if (terminal == null) {
+            return true;
+        }
+        // The block may have been replaced by another terminal.
+        return !terminal.isRemoved() && player.getAbilities().mayBuild
+            && stillValid(access, player, ModBlocks.SCADA_TERMINAL);
+    }
+
+    @Override
+    public ItemStack quickMoveStack(Player player, int slot) {
+        return ItemStack.EMPTY;
+    }
+}

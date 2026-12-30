@@ -11,6 +11,7 @@
       "dev.signalindustries.gametest.LargeFactoryGameTest",
       "dev.signalindustries.gametest.SignalNetworkGameTest",
       "dev.signalindustries.gametest.SignalTestBlockGameTest",
+      "dev.signalindustries.gametest.TerminalGameTest",
       "dev.signalindustries.gametest.WaterGameTest"
     ]
   },

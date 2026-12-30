@@ -90,7 +90,7 @@ public final class RedstoneOutputBlock extends LevelDeviceBlock {
         @Override
         protected void evaluate(DeviceLogic.Ports ports) {
             super.evaluate(ports);
-            if (!signal().equals(AnalogSignal.ZERO)) {
+            if (isManual() || !signal().equals(AnalogSignal.ZERO)) {
                 graceTicks = 0;
             }
         }

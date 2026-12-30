@@ -2,6 +2,7 @@ package dev.signalindustries.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.signalindustries.core.sensor.Temperature;
+import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.registry.ModTags;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
@@ -28,7 +29,7 @@ public final class TemperatureSensorBlock extends SensorBlock {
     }
 
     @Override
-    protected Measurement measure(ServerLevel level, BlockPos pos) {
+    protected AnalogSignal measure(ServerLevel level, BlockPos pos) {
         int hot = 0;
         int cold = 0;
         for (Direction side : Direction.values()) {
@@ -39,9 +40,13 @@ public final class TemperatureSensorBlock extends SensorBlock {
                 cold++;
             }
         }
-        double celsius = Temperature.celsius(level.getBiome(pos).value().getBaseTemperature(), hot, cold);
-        return new Measurement(Temperature.toSignal(celsius), Component.translatable(
-            "message.signal_industries.temperature", String.format(Locale.ROOT, "%.1f", celsius)));
+        return Temperature.toSignal(Temperature.celsius(level.getBiome(pos).value().getBaseTemperature(), hot, cold));
+    }
+
+    @Override
+    public Component meaning(AnalogSignal signal) {
+        return Component.translatable("message.signal_industries.temperature",
+            String.format(Locale.ROOT, "%.1f", Temperature.fromSignal(signal)));
     }
 
     /** Furnaces and campfires are hot only while they burn. */

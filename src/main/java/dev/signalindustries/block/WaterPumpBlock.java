@@ -3,6 +3,7 @@ package dev.signalindustries.block;
 import com.mojang.serialization.MapCodec;
 import dev.signalindustries.core.network.SignalEngine;
 import dev.signalindustries.core.network.SignalNode;
+import dev.signalindustries.core.scada.Status;
 import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.signal.LevelSignals;
 import dev.signalindustries.signal.SignalPart;
@@ -88,9 +89,17 @@ public final class WaterPumpBlock extends SignalDeviceBlock {
         if (!(LevelSignals.of(level).part(pos) instanceof Pump pump)) {
             return describe(state, AnalogSignal.ZERO);
         }
-        long millibucketsPerSecond = pump.flow * 20 * 1000 / FluidConstants.BUCKET;
-        return describe(state, pump.signal(),
-            Component.translatable("message.signal_industries.pump", millibucketsPerSecond));
+        return describe(state, pump.signal(), flow(pump.flow));
+    }
+
+    private static Component flow(long dropletsPerTick) {
+        return Component.translatable("message.signal_industries.pump", dropletsPerTick * 20 * 1000 / FluidConstants.BUCKET);
+    }
+
+    /** The flow that the pump reaches with enough water. */
+    @Override
+    public Component meaning(AnalogSignal signal) {
+        return flow(signal.scaleTo(MAX_DROPLETS_PER_TICK));
     }
 
     /** Repeats every tick while the pump has a signal. A stopped pump costs nothing. */
@@ -105,6 +114,7 @@ public final class WaterPumpBlock extends SignalDeviceBlock {
             level.setBlock(pos, state.setValue(RUNNING, running), Block.UPDATE_ALL);
         }
         pump.flow = running ? pump.move(rate) : 0;
+        pump.status = !running ? Status.OFF : pump.flow == 0 ? Status.BLOCKED : Status.ON;
         if (running) {
             level.scheduleTick(pos, this, 1);
         }
@@ -121,6 +131,7 @@ public final class WaterPumpBlock extends SignalDeviceBlock {
         private final BlockApiCache<Storage<FluidVariant>, Direction> target;
         /** Droplets moved in the last tick. */
         private long flow;
+        private Status status = Status.OFF;
 
         Pump(SignalEngine engine, ServerLevel level, BlockPos pos, BlockState state) {
             super(engine, level, pos, state);
@@ -132,6 +143,11 @@ public final class WaterPumpBlock extends SignalDeviceBlock {
         private long move(long droplets) {
             return StorageUtil.move(source.find(facing), target.find(facing.getOpposite()),
                 fluid -> fluid.isOf(Fluids.WATER), droplets, null);
+        }
+
+        @Override
+        public Status status() {
+            return status;
         }
 
         @Override

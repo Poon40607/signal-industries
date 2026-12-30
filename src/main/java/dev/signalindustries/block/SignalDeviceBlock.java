@@ -1,6 +1,7 @@
 package dev.signalindustries.block;
 
 import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.signal.DevicePart;
 import dev.signalindustries.signal.LevelSignals;
 import dev.signalindustries.signal.SignalBlock;
 import net.minecraft.core.BlockPos;
@@ -58,13 +59,22 @@ public abstract class SignalDeviceBlock extends Block implements SignalBlock {
             return InteractionResult.PASS;
         }
         if (level instanceof ServerLevel serverLevel) {
-            player.displayClientMessage(use(state, serverLevel, pos, player), true);
+            Component message = use(state, serverLevel, pos, player);
+            if (LevelSignals.of(serverLevel).part(pos) instanceof DevicePart device && device.isManual()) {
+                message = Component.translatable("message.signal_industries.manual", device.signal().value(), message);
+            }
+            player.displayClientMessage(message, true);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
     /** Handles a click and returns the message to show to the player. */
     protected abstract Component use(BlockState state, ServerLevel level, BlockPos pos, Player player);
+
+    /** What a signal of this device stands for, such as a temperature. Works on clients too. */
+    public Component meaning(AnalogSignal signal) {
+        return Component.translatable("message.signal_industries.redstone", signal.toRedstone());
+    }
 
     protected static Component describe(BlockState state, AnalogSignal signal) {
         return Component.translatable("message.signal_industries.signal",

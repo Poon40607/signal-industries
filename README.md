@@ -2,8 +2,8 @@
 
 A Fabric mod for Minecraft Java Edition 1.21.1 that is being built, milestone by milestone, into a
 programmable industrial automation sandbox. So far there are signal cables with 16 channels, light,
-soil moisture and temperature sensors, water tanks, pumps, a redstone output, and a controller that
-runs programs you write in the game. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
+soil moisture and temperature sensors, water tanks, pumps, a redstone output, a controller that runs
+programs you write in the game, and a terminal that watches and controls the whole plant. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
 
 ## Requirements
 
@@ -147,13 +147,25 @@ pump = flow
 
 The guide also explains [how to find the numbers](docs/plc-language.md#find-the-settings) for other machines.
 
+### Watch the whole plant
+
+1. Place a SCADA terminal next to any cable, controller or device of the plant.
+2. Right-click it and open the page "Devices". Every device that is connected by cable is there, also
+   behind controllers.
+3. Select a tank, give it a name, enter `6000` under "Alarm below", switch on "On dashboard", and save.
+4. Select a pump, enter `0` under "Manual signal", and choose "Set". The pump stops, although the program
+   still wants it to run. "Automatic" gives the control back to the program.
+
+The dashboard shows up to 6 devices with graphs of the last two minutes. The front of the terminal turns red
+while there is an alarm. The [guide](docs/scada-terminal.md) explains the rest.
+
 ## Source layout
 
 | Folder | Contents | In the JAR |
 |---|---|---|
 | `src/core` | Simulation logic; cannot see Minecraft or Fabric | yes |
 | `src/main` | Blocks and their connection to the simulation, for client and server | yes |
-| `src/client` | Client-only code, such as the program editor and block colors | yes |
+| `src/client` | Client-only code, such as the program editor, the terminal's screen and block colors | yes |
 | `src/test` | JUnit tests | no |
 | `src/gametest` | Tests that run inside a Minecraft server | no |
 | `src/datagen` | Generators for models, loot tables and tags | no |

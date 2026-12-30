@@ -26,7 +26,7 @@ import net.minecraft.world.phys.BlockHitResult;
  */
 public final class FluidTankBlock extends SensorBlock implements EntityBlock {
     public static final MapCodec<FluidTankBlock> CODEC = simpleCodec(FluidTankBlock::new);
-    private static final long DROPLETS_PER_MILLIBUCKET = FluidConstants.BUCKET / 1000;
+    private static final long CAPACITY_IN_MILLIBUCKETS = FluidTankBlockEntity.CAPACITY * 1000 / FluidConstants.BUCKET;
 
     public FluidTankBlock(Properties properties) {
         super(properties);
@@ -43,11 +43,16 @@ public final class FluidTankBlock extends SensorBlock implements EntityBlock {
     }
 
     @Override
-    protected Measurement measure(ServerLevel level, BlockPos pos) {
+    protected AnalogSignal measure(ServerLevel level, BlockPos pos) {
         long amount = level.getBlockEntity(pos) instanceof FluidTankBlockEntity tank ? tank.storage().getAmount() : 0;
-        return new Measurement(AnalogSignal.ofFraction(amount, FluidTankBlockEntity.CAPACITY),
-            Component.translatable("message.signal_industries.tank",
-                amount / DROPLETS_PER_MILLIBUCKET, FluidTankBlockEntity.CAPACITY / DROPLETS_PER_MILLIBUCKET));
+        return AnalogSignal.ofFraction(amount, FluidTankBlockEntity.CAPACITY);
+    }
+
+    /** One unit of the signal is a quarter of a millibucket, so whole millibuckets are exact. */
+    @Override
+    public Component meaning(AnalogSignal signal) {
+        return Component.translatable("message.signal_industries.tank",
+            Math.round(signal.toMeasurement(0, CAPACITY_IN_MILLIBUCKETS)), CAPACITY_IN_MILLIBUCKETS);
     }
 
     void contentChanged(ServerLevel level, BlockPos pos) {

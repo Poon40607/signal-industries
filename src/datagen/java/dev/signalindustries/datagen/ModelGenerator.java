@@ -10,6 +10,7 @@ import dev.signalindustries.SignalIndustries;
 import dev.signalindustries.block.ControllerBlock;
 import dev.signalindustries.block.LevelDeviceBlock;
 import dev.signalindustries.block.SignalCableBlock;
+import dev.signalindustries.block.TerminalBlock;
 import dev.signalindustries.block.WaterPumpBlock;
 import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.registry.ModBlocks;
@@ -56,6 +57,7 @@ final class ModelGenerator extends FabricModelProvider {
         createTank(generators, ModBlocks.FLUID_TANK);
         createPump(generators, ModBlocks.WATER_PUMP);
         createController(generators, ModBlocks.PROGRAMMABLE_CONTROLLER);
+        createTerminal(generators, ModBlocks.SCADA_TERMINAL);
     }
 
     private static void createCable(BlockModelGenerators generators, Block block) {
@@ -169,6 +171,21 @@ final class ModelGenerator extends FabricModelProvider {
                     ModelTemplates.CUBE_COLUMN.create(model(block, suffix), textures, generators.modelOutput));
             })));
         generators.delegateItemModel(block, model(block, "_" + ControllerBlock.Status.EMPTY.getSerializedName()));
+    }
+
+    private static void createTerminal(BlockModelGenerators generators, Block block) {
+        generators.blockStateOutput.accept(MultiVariantGenerator.multiVariant(block)
+            .with(PropertyDispatch.property(TerminalBlock.ALARM).generate(alarm -> {
+                String suffix = alarm ? "_alarm" : "";
+                TextureMapping textures = new TextureMapping()
+                    .put(TextureSlot.FRONT, model(block, "_front" + suffix))
+                    .put(TextureSlot.SIDE, model(block, "_side"))
+                    .put(TextureSlot.TOP, model(block, "_end"));
+                return Variant.variant().with(VariantProperties.MODEL,
+                    ModelTemplates.CUBE_ORIENTABLE.create(model(block, suffix), textures, generators.modelOutput));
+            }))
+            .with(BlockModelGenerators.createHorizontalFacingDispatch()));
+        generators.delegateItemModel(block, model(block, ""));
     }
 
     /** Block models and block textures are both named {@code block/<id><suffix>}. */

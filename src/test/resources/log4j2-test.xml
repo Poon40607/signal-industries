@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Replaces the configuration of Minecraft, which writes log files into the project folder. -->
+<Configuration status="WARN">
+    <Appenders>
+        <Console name="Console"/>
+    </Appenders>
+    <Loggers>
+        <Root level="warn">
+            <AppenderRef ref="Console"/>
+        </Root>
+    </Loggers>
+</Configuration>

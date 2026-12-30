@@ -98,6 +98,17 @@ class AnalogSignalTest {
         assertEquals(expected, AnalogSignal.ofMeasurement(value, -50, 150).value());
     }
 
+    @Test
+    void measurementsCanBeCalculatedBack() {
+        for (int millibuckets = 0; millibuckets <= 16_000; millibuckets++) {
+            assertEquals(millibuckets, Math.round(AnalogSignal.ofMeasurement(millibuckets, 0, 16_000).toMeasurement(0, 16_000)));
+            // As the tank measures it, in droplets.
+            assertEquals(millibuckets, Math.round(AnalogSignal.ofFraction(millibuckets * 81L, 16 * 81_000).toMeasurement(0, 16_000)));
+        }
+        assertEquals(-50, AnalogSignal.ZERO.toMeasurement(-50, 150));
+        assertEquals(150, AnalogSignal.FULL.toMeasurement(-50, 150));
+    }
+
     @ParameterizedTest
     @CsvSource({"0, 0", "1, 1", "16, 1", "17, 2", "32768, 2026", "65534, 4050", "65535, 4050"})
     void scalesUpToALimitSoThatOnlyZeroGivesZero(int value, long expected) {

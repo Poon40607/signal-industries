@@ -115,6 +115,30 @@ def controller_side(metal, lamp, code):
     return pixels
 
 
+def terminal_front(metal, alarm):
+    """A large screen with a graph and two bars, and a wide lamp below it."""
+    pixels = casing(metal)
+    rect(pixels, 2, 2, 12, 9, PANEL)
+    for x, height in enumerate([2, 2, 3, 4, 4, 5, 4]):
+        pixels[9 - height][3 + x] = AMBER if alarm else GREEN
+    rect(pixels, 3, 9, 7, 1, LED_OFF)
+    rect(pixels, 11, 5, 1, 5, WATER)
+    rect(pixels, 12, 3, 1, 7, RED if alarm else GREEN)
+    rect(pixels, 2, 12, 12, 2, metal[2])
+    rect(pixels, 3, 12, 6, 2, RED if alarm else LED_OFF)
+    for index, color in enumerate(TERMINALS[1:5]):
+        pixels[12 + index // 2][11 + index % 2 * 2] = color
+    return pixels
+
+
+def terminal_side(metal):
+    """Slots for the air."""
+    pixels = casing(metal)
+    for y in range(4, 13, 2):
+        rect(pixels, 4, y, 8, 1, metal[2])
+    return pixels
+
+
 def cable():
     """Top left 4x4: junction and cable ends. Columns 6 to 9: sheath with a copper stripe."""
     pixels = [[CABLE] * SIZE for _ in range(SIZE)]
@@ -160,6 +184,10 @@ def main():
         "programmable_controller_side_empty": controller_side(GRAPHITE, LED_OFF, LED_OFF),
         "programmable_controller_side_running": controller_side(GRAPHITE, GREEN, GREEN),
         "programmable_controller_side_stopped": controller_side(GRAPHITE, RED, RED),
+        "scada_terminal_front": terminal_front(GRAPHITE, alarm=False),
+        "scada_terminal_front_alarm": terminal_front(GRAPHITE, alarm=True),
+        "scada_terminal_side": terminal_side(GRAPHITE),
+        "scada_terminal_end": end(GRAPHITE),
     }
     displays = {
         "signal_test_block": STEEL,

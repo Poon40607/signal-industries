@@ -53,7 +53,7 @@ public final class SignalTestBlock extends LevelDeviceBlock {
 
     @Override
     public SignalPart createPart(SignalEngine engine, ServerLevel level, BlockPos pos, BlockState state) {
-        return new SourcePart(engine, pos, state, AnalogSignal.fromRedstone(state.getValue(POWER))) {
+        return new SourcePart(engine, pos, state, AnalogSignal.fromRedstone(state.getValue(POWER)), true) {
             @Override
             public boolean update(BlockState newState) {
                 if (!super.update(newState)) {

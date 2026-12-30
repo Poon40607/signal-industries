@@ -28,4 +28,9 @@ public final class Temperature {
     public static AnalogSignal toSignal(double celsius) {
         return AnalogSignal.ofMeasurement(celsius, MIN, MAX);
     }
+
+    /** In degrees Celsius. */
+    public static double fromSignal(AnalogSignal signal) {
+        return signal.toMeasurement(MIN, MAX);
+    }
 }
