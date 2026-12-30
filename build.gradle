@@ -1,0 +1,85 @@
+plugins {
+    // The "-remap" variant is required because Minecraft 1.21.1 ships obfuscated.
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+}
+
+base {
+    archivesName = 'signal-industries'
+}
+
+sourceSets {
+    // Simulation logic. Has no Minecraft or Fabric on its classpath, so an accidental
+    // import of game code is a compile error. See docs/adr/0002-source-set-layout.md
+    core
+}
+
+loom {
+    // Puts client-only Minecraft classes out of reach of src/main at compile time.
+    splitEnvironmentSourceSets()
+
+    mods {
+        'signal_industries' {
+            sourceSet sourceSets.core
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+fabricApi {
+    configureDataGeneration {
+        createSourceSet = true
+        modId = 'signal_industries_datagen'
+        strictValidation = true
+    }
+    configureTests {
+        createSourceSet = true
+        modId = 'signal_industries_gametest'
+        enableGameTests = true
+        // The client game test API does not exist in Fabric API for 1.21.1.
+        enableClientGameTests = false
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    implementation sourceSets.core.output
+
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll('-Xlint:deprecation', '-Xlint:unchecked')
+}
+
+processResources {
+    def modVersion = project.version
+    inputs.property 'version', modVersion
+    filesMatching('fabric.mod.json') {
+        expand(version: modVersion)
+    }
+}
+
+jar {
+    from sourceSets.core.output
+}
+
+sourcesJar {
+    from sourceSets.core.allSource
+}
+
+test {
+    useJUnitPlatform()
+}

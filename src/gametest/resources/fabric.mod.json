@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "signal_industries_gametest",
+  "version": "1.0.0",
+  "name": "Signal Industries Game Tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "dev.signalindustries.gametest.SignalTestBlockGameTest"
+    ]
+  },
+  "depends": {
+    "signal_industries": "*"
+  }
+}

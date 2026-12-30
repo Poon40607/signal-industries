@@ -1,0 +1,4 @@
+{
+  "block.signal_industries.signal_test_block": "บล็อกทดสอบสัญญาณ",
+  "message.signal_industries.signal_test_block.level": "สัญญาณ: %1$s / %2$s (เรดสโตน %3$s)"
+}

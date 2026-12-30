@@ -1,0 +1,18 @@
+# Gradle / Loom
+.gradle/
+build/
+
+# Development game directories (worlds, logs, eula.txt)
+run/
+
+# Datagen change-detection cache; the generated files themselves are committed
+src/main/generated/.cache/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+bin/

@@ -1,0 +1,4 @@
+{
+  "block.signal_industries.signal_test_block": "Signal Test Block",
+  "message.signal_industries.signal_test_block.level": "Signal: %1$s / %2$s (redstone %3$s)"
+}

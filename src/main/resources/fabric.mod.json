@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "signal_industries",
+  "version": "${version}",
+  "name": "Signal Industries",
+  "description": "Programmable industrial automation built on 16-bit analog signals.",
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.signalindustries.SignalIndustries"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": ">=0.116.19"
+  }
+}

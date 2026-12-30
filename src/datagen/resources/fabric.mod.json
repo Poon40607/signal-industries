@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "signal_industries_datagen",
+  "version": "1.0.0",
+  "name": "Signal Industries Data Generation",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-datagen": [
+      "dev.signalindustries.datagen.SignalIndustriesDataGenerator"
+    ]
+  },
+  "depends": {
+    "signal_industries": "*"
+  }
+}
