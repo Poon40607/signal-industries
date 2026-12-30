@@ -117,6 +117,14 @@ sealed interface Expression {
         }
     }
 
+    /** @param input index in {@link Program#inputs} */
+    record Missing(int input) implements OfSwitch {
+        @Override
+        public boolean value(ProgramRun run) {
+            return run.received[input].isLost();
+        }
+    }
+
     record Not(OfSwitch operand) implements OfSwitch {
         @Override
         public boolean value(ProgramRun run) {

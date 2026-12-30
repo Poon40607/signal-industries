@@ -1,6 +1,8 @@
 package dev.signalindustries.core.plc;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * A checked program for a controller. Immutable; {@link #start} gives each controller its own
@@ -35,9 +37,14 @@ public final class Program {
     final List<Statement> statements;
     final double[] numbers;
     final boolean[] switches;
-    final int timers;
-    final int counters;
-    final int pids;
+    /** What each name stands for. */
+    final Map<String, Parser.Symbol> symbols;
+    final List<Parser.Timed> timers;
+    /** The names. */
+    final List<String> counters;
+    final List<Parser.Timed> pids;
+    /** The inputs without which the program can run. Indexes in {@link #inputs}. */
+    private final Set<Integer> checkedInputs;
 
     private Program(List<Statement> statements, Parser parser, int size) {
         this.statements = statements;
@@ -48,9 +55,11 @@ public final class Program {
         for (int i = 0; i < switches.length; i++) {
             switches[i] = parser.switches.get(i);
         }
-        this.timers = parser.timers;
-        this.counters = parser.counters;
-        this.pids = parser.pids;
+        this.symbols = Map.copyOf(parser.symbols);
+        this.timers = List.copyOf(parser.timers);
+        this.counters = List.copyOf(parser.counters);
+        this.pids = List.copyOf(parser.pids);
+        this.checkedInputs = Set.copyOf(parser.checkedInputs);
         this.size = size;
     }
 
@@ -89,7 +98,23 @@ public final class Program {
         return size;
     }
 
+    /** Whether the program pauses without a signal on this input, because it never checks if it is missing. */
+    public boolean needs(int input) {
+        return !checkedInputs.contains(input);
+    }
+
+    /** Runs the program from the beginning. */
     public ProgramRun start() {
         return new ProgramRun(this);
+    }
+
+    /**
+     * Continues the program after its chunk was loaded. Ignores everything in the state that this program
+     * cannot have, so it accepts damaged data.
+     */
+    public ProgramRun resume(ProgramState state) {
+        ProgramRun run = new ProgramRun(this);
+        run.restore(state);
+        return run;
     }
 }

@@ -22,6 +22,7 @@ class PlantSearchTest {
     /** Blocks from 100 up are devices, the others are cables. */
     private static final class TestPlant implements PlantSearch.Plant {
         final Map<Long, Set<Long>> connections = new HashMap<>();
+        final Set<Long> unloaded = new HashSet<>();
 
         void line(long... blocks) {
             for (int i = 1; i < blocks.length; i++) {
@@ -42,6 +43,11 @@ class PlantSearchTest {
         @Override
         public boolean isDevice(long block) {
             return block >= 100 && connections.containsKey(block);
+        }
+
+        @Override
+        public boolean isLoaded(long block) {
+            return !unloaded.contains(block);
         }
     }
 
@@ -114,6 +120,35 @@ class PlantSearchTest {
         PlantSearch stopped = new PlantSearch(plant, 0, 0);
         stopped.run(100);
         assertTrue(stopped.isDone());
+    }
+
+    @Test
+    void reportsThatThePlantGoesOnWhereNothingIsLoaded() {
+        plant.line(0, 1, 100, 2, 101);
+        PlantSearch complete = new PlantSearch(plant, 0, 10);
+        assertEquals(List.of(100L, 101L), devices(complete));
+        assertFalse(complete.reachesUnloaded());
+
+        plant.unloaded.add(2L);
+        PlantSearch search = new PlantSearch(plant, 0, 10);
+        assertEquals(List.of(100L), devices(search));
+        assertTrue(search.reachesUnloaded());
+        assertFalse(search.isIncomplete());
+
+        // What is not connected does not matter.
+        plant.line(50, 51);
+        plant.unloaded.add(51L);
+        assertFalse(new PlantSearch(plant, 7, 10).reachesUnloaded());
+    }
+
+    @Test
+    void noticesThatABlockIsUnloadedDuringTheSearch() {
+        plant.line(0, 1, 2, 100);
+        PlantSearch search = new PlantSearch(plant, 0, 10);
+        search.run(2);
+        plant.unloaded.add(2L);
+        assertEquals(List.of(), devices(search));
+        assertTrue(search.reachesUnloaded());
     }
 
     @Test

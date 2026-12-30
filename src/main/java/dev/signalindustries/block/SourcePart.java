@@ -10,11 +10,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 /** Drives the device's channel on all sides with one value. */
 class SourcePart extends DevicePart {
     private final Block block;
     private final DyeColor channel;
+    @Nullable
     private AnalogSignal signal;
     private boolean ready;
 
@@ -33,6 +35,7 @@ class SourcePart extends DevicePart {
     }
 
     @Override
+    @Nullable
     public final AnalogSignal automaticSignal() {
         return signal;
     }
@@ -43,14 +46,22 @@ class SourcePart extends DevicePart {
     }
 
     @Override
-    public final Status status() {
-        return Status.NORMAL;
+    protected final Status workingStatus() {
+        return signal == null ? Status.NOT_LOADED : Status.NORMAL;
     }
 
-    final void setSignal(AnalogSignal signal) {
+    void setSignal(AnalogSignal signal) {
         ready = true;
         if (!signal.equals(this.signal)) {
             this.signal = signal;
+            wake();
+        }
+    }
+
+    /** Until the next {@link #setSignal}. */
+    final void stopSignal() {
+        if (signal != null) {
+            signal = null;
             wake();
         }
     }

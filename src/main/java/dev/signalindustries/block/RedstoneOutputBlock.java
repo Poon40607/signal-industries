@@ -1,7 +1,6 @@
 package dev.signalindustries.block;
 
 import com.mojang.serialization.MapCodec;
-import dev.signalindustries.core.network.DeviceLogic;
 import dev.signalindustries.core.network.SignalEngine;
 import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.signal.LevelSignals;
@@ -15,17 +14,15 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
 
-/** Turns the signal on its channel into redstone power. Using it shows the exact signal. */
+/**
+ * Turns the signal on its channel into redstone power. Using it shows the exact signal.
+ *
+ * <p>After loading, it keeps the saved power until a signal arrives. Without that, every such machine would
+ * flicker if the source is in a chunk that loads a little later.
+ */
 public final class RedstoneOutputBlock extends LevelDeviceBlock {
     public static final MapCodec<RedstoneOutputBlock> CODEC = simpleCodec(RedstoneOutputBlock::new);
-
-    /**
-     * How long the saved power is kept after loading while no signal arrives. The source may be in a
-     * chunk that loads a little later, and without this delay every such machine would flicker.
-     */
-    private static final int LOAD_GRACE_TICKS = 20;
 
     public RedstoneOutputBlock(Properties properties) {
         super(properties);
@@ -37,26 +34,25 @@ public final class RedstoneOutputBlock extends LevelDeviceBlock {
     }
 
     @Override
+    public boolean isReceiver() {
+        return true;
+    }
+
+    @Override
     protected Component use(BlockState state, ServerLevel level, BlockPos pos, Player player) {
-        return describe(state, LevelSignals.of(level).part(pos) instanceof Receiver receiver
+        return describe(state, LevelSignals.of(level).part(pos) instanceof ReceiverPart receiver
             ? receiver.signal() : AnalogSignal.ZERO);
     }
 
     @Override
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        if (!(LevelSignals.of(level).part(pos) instanceof Receiver receiver) || !receiver.isReady()) {
+        if (!(LevelSignals.of(level).part(pos) instanceof ReceiverPart receiver) || !receiver.isReady()) {
             return;
         }
         int power = receiver.signal().toRedstone();
-        if (power == state.getValue(POWER)) {
-            return;
+        if (power != state.getValue(POWER)) {
+            level.setBlock(pos, state.setValue(POWER, power), Block.UPDATE_ALL);
         }
-        if (receiver.graceTicks > 0) {
-            receiver.graceTicks--;
-            level.scheduleTick(pos, this, 1);
-            return;
-        }
-        level.setBlock(pos, state.setValue(POWER, power), Block.UPDATE_ALL);
     }
 
     @Override
@@ -71,28 +67,6 @@ public final class RedstoneOutputBlock extends LevelDeviceBlock {
 
     @Override
     public SignalPart createPart(SignalEngine engine, ServerLevel level, BlockPos pos, BlockState state) {
-        return new Receiver(engine, level, pos, state);
-    }
-
-    private static final class Receiver extends ReceiverPart {
-        /** Block ticks left to wait for the first signal. */
-        private int graceTicks;
-
-        Receiver(SignalEngine engine, ServerLevel level, BlockPos pos, BlockState state) {
-            super(engine, level, pos, state);
-        }
-
-        @Override
-        public void loadedFromChunk(LevelChunk chunk) {
-            graceTicks = LOAD_GRACE_TICKS;
-        }
-
-        @Override
-        protected void evaluate(DeviceLogic.Ports ports) {
-            super.evaluate(ports);
-            if (isManual() || !signal().equals(AnalogSignal.ZERO)) {
-                graceTicks = 0;
-            }
-        }
+        return new ReceiverPart(engine, level, pos, state);
     }
 }

@@ -84,10 +84,11 @@ one change exceeds the work limit of a tick five times over.
   chunk unloads into edits, and use one engine per dimension. A `maxWork` of 10,000 is a reasonable
   start.
 - A cable in an unloaded chunk is the same as a removed cable. Signals that depended on it drop to
-  0. Telling "no signal" from "0" belongs to fault handling in M008.
+  0. Since M008 they have no signal instead, see [ADR 12](0012-lost-signals.md).
 - All networks of an engine share the limit, so one enormous network delays the others while it is
   rebuilt. If that becomes a problem, M003 can limit the size of a network.
 - Networks are derived data and need not be saved. The last value of each output does matter for
-  feedback loops that store something, such as the OR gate above. M008 has to save it.
+  feedback loops that store something, such as the OR gate above. Since M008 it is saved, see
+  [ADR 13](0013-saved-programs.md).
 - An exception in a device leaves the engine usable, but reaches the caller of `tick`. What to do
-  with the faulty device is decided in M008.
+  with the faulty device was decided in M008: it is switched off alone, see [ADR 12](0012-lost-signals.md).

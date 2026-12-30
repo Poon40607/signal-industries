@@ -38,13 +38,14 @@ this. Programs now wait 10 steps before their first scan. This is shorter than t
 redstone output keeps its power after loading.
 
 It is not a guarantee. A chunk can load later than that, and an input is also 0 when its sensor is broken.
-Telling "no signal" from "0" belongs to M008.
+Since M008, programs wait for their signals instead of for a fixed time, see [ADR 12](0012-lost-signals.md).
 
 ### The text is the saved state
 
 The block entity saves the text with a version number, and compiles it when it is loaded. Data from
 commands or damaged files can contain anything. Text that is too long is cut, and text with a mistake
-is kept but does not run. Values of variables, timers and counters are not saved until M008.
+is kept but does not run. Since M008 the values of variables, timers and
+counters are saved as well, see [ADR 13](0013-saved-programs.md).
 
 A broken controller keeps the program in its item, as an item component. Placing the item brings it back,
 so programs can be moved and, in creative mode, copied.

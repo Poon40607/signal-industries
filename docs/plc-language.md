@@ -30,8 +30,10 @@ Then it starts again. Variables, timers and counters keep their values in betwee
 - There are no loops. The program as a whole repeats anyway.
 - An output keeps its value until the program assigns another one. In the example above, nothing
   happens between the two levels, so the pump neither starts nor stops there.
-- A new program waits half a second before its first run, so that the first signals can arrive.
-- Everything starts from the beginning when you save the program and when its chunk is loaded again.
+- A new program waits until all its inputs have a signal, and sends 0 until then. After one second without a
+  signal, it [pauses](#when-a-signal-is-missing).
+- Everything starts from the beginning when you save the program.
+- When the chunk is loaded again, the program goes on where it was, with all its values.
 
 ## Signals
 
@@ -40,7 +42,8 @@ Each input and output uses one of the 16 channels, named by its color:
 `white` `orange` `magenta` `light_blue` `yellow` `lime` `pink` `gray` `light_gray` `cyan` `purple`
 `blue` `brown` `green` `red` `black`
 
-- A signal is a number from 0 to 65535. Without a signal, an input is 0.
+- A signal is a number from 0 to 65535. No signal is not the same as 0, see
+  [below](#when-a-signal-is-missing).
 - All six sides of the controller belong to it. If a color arrives on several sides, the strongest
   signal counts. Outputs are sent to all sides. Cables on different sides stay separate.
 - Each color can be used once per program, either as an input or as an output.
@@ -81,6 +84,8 @@ There are numbers and switches. A switch is `on` or `off`, and so is the result 
 | `not` | |
 | `and` | |
 | `or` | |
+
+`missing level` is a switch too, see [below](#when-a-signal-is-missing). Only the name of an input can follow it.
 
 Parentheses work as usual. `and` and `or` do not look at the right side if the left side decides, so
 `a != 0 and 100 / a > 5` is safe.
@@ -152,13 +157,43 @@ Percentages are parts of the full range.
 Leave out `integral` if nothing takes water from the tank. The gain alone then reaches the target exactly.
 With `integral 20 s`, the pump would move 2.7% too much and could not take it back.
 
+## When a signal is missing
+
+If a cable is cut or a sensor is broken, the program keeps the last value for one second. That is enough to
+replace a cable. Then it pauses:
+
+- The lamp turns yellow, and the editor says for which color the program waits.
+- The controller sends no signals. Machines do what is
+  [set for this case](scada-terminal.md#machines-without-a-signal). Normally they switch off.
+- Variables, timers and PID controllers stand still.
+
+When the signal is back, the program goes on by itself.
+
+A program can also handle this itself. `missing level` is on while the input `level` has no signal. A program that
+contains it does not pause without this input, and reads it as 0. This one switches on a lamp:
+
+```plc
+input  level = white
+output pump  = blue
+output alarm = red
+
+if missing level then
+  pump  = off
+  alarm = on
+else
+  pump  = level < 40000
+  alarm = off
+end
+```
+
+After loading the world, the controller waits up to five seconds for its signals instead of one, because other parts of the
+plant may be loaded later.
+
 ## When a program stops
 
-A division by zero, or a result too large to calculate with, stops the program. The lamp turns red, all
-outputs become 0, and the editor shows the place. Save the program again to restart it.
-
-An input is 0 while the block that sends it is missing or not loaded. Check for that before you divide
-by it.
+A division by zero, or a result too large to calculate with, stops the program. The lamp turns red, the
+controller sends no signals, and the editor shows the place. Save the program again to restart it. Loading the
+world does not restart it.
 
 ## Limits
 

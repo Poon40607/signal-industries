@@ -85,6 +85,11 @@ public final class WaterPumpBlock extends SignalDeviceBlock {
     }
 
     @Override
+    public boolean isReceiver() {
+        return true;
+    }
+
+    @Override
     protected Component use(BlockState state, ServerLevel level, BlockPos pos, Player player) {
         if (!(LevelSignals.of(level).part(pos) instanceof Pump pump)) {
             return describe(state, AnalogSignal.ZERO);
@@ -146,7 +151,7 @@ public final class WaterPumpBlock extends SignalDeviceBlock {
         }
 
         @Override
-        public Status status() {
+        protected Status machineStatus() {
             return status;
         }
 

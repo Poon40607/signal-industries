@@ -14,10 +14,13 @@ final class PortGroup {
     SignalNetwork.Channel networkChannel;
 
     /** The strongest value of the outputs. */
-    AnalogSignal strongest = AnalogSignal.ZERO;
+    AnalogSignal strongest;
 
-    /** The value that every input has received, or null if they may have different ones. */
+    /** The value that every input has received. Valid only with {@link #hasDelivered}. */
     AnalogSignal delivered;
+
+    /** False if the inputs may have different values. */
+    boolean hasDelivered;
 
     boolean queued;
 

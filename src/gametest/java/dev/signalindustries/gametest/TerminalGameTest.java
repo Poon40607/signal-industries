@@ -21,9 +21,12 @@ import dev.signalindustries.core.scada.Reading;
 import dev.signalindustries.core.scada.Status;
 import dev.signalindustries.core.scada.Trend;
 import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.core.signal.LossReaction;
+import dev.signalindustries.core.signal.ReceivedSignal;
 import dev.signalindustries.menu.TerminalMenu;
 import dev.signalindustries.menu.TerminalMenu.Reply;
 import dev.signalindustries.network.ConfigureDevicePayload;
+import dev.signalindustries.network.ForgetDevicePayload;
 import dev.signalindustries.network.ManualSignalPayload;
 import dev.signalindustries.network.ModNetworking;
 import dev.signalindustries.network.TerminalUpdatePayload;
@@ -75,6 +78,10 @@ public final class TerminalGameTest implements FabricGameTest {
     /** From a change in the plant to the list: the wait between searches, the search, and the next sample. */
     private static final int UPDATE_TICKS = 65;
     private static final int SAMPLE_TICKS = TerminalBlockEntity.SAMPLE_TICKS + 5;
+    /** From a removed device to its alarm. */
+    private static final int ALARM_TICKS = UPDATE_TICKS + 5 * TerminalBlockEntity.SAMPLE_TICKS;
+    /** From a cut cable to the terminal. */
+    private static final int LOSS_TICKS = ReceivedSignal.TIMEOUT + SAMPLE_TICKS;
 
     private static final String FULL_POWER = "output pump = blue\npump = on";
     private static final AlarmLimits BELOW_1000 = new AlarmLimits(1000, 65_535);
@@ -85,8 +92,8 @@ public final class TerminalGameTest implements FabricGameTest {
         helper.startSequence()
             .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
             .thenExecute(() -> {
-                assertReading(helper, CONTROLLER, new Reading(Reading.NO_SIGNAL, Status.RUNNING, Alarm.NONE, Reading.NO_SIGNAL));
-                assertReading(helper, TANK, new Reading(0, Status.NORMAL, Alarm.NONE, Reading.NO_SIGNAL));
+                assertReading(helper, CONTROLLER, Reading.automatic(Reading.NO_SIGNAL, Status.RUNNING, Alarm.NONE));
+                assertReading(helper, TANK, Reading.automatic(0, Status.NORMAL, Alarm.NONE));
                 helper.assertValueEqual(terminal(helper).reading(at(helper, SUPPLY)), Reading.MISSING, "reading of the supply");
                 helper.assertFalse(terminal(helper).isIncomplete(), "the list is incomplete");
             })
@@ -167,14 +174,14 @@ public final class TerminalGameTest implements FabricGameTest {
                 helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, false);
                 helper.assertValueEqual(amount(helper, TARGET), amount[0], "water in the target");
                 helper.assertValueEqual(signal(helper, PUMP_CABLE, DyeColor.BLUE), 65_535, "signal of the program");
-                assertReading(helper, PUMP, new Reading(0, Status.OFF, Alarm.NONE, 65_535));
+                assertReading(helper, PUMP, new Reading(0, Status.OFF, Alarm.NONE, true, 65_535));
             })
             .thenExecute(() -> setManual(helper, PUMP, 32_768))
             .thenIdle(20)
             .thenExecute(() -> helper.assertTrue(amount(helper, TARGET) > amount[0], "the pump does not run"))
             .thenExecute(() -> setManual(helper, PUMP, null))
             .thenIdle(20)
-            .thenExecute(() -> assertReading(helper, PUMP, new Reading(65_535, Status.ON, Alarm.NONE, Reading.NO_SIGNAL)))
+            .thenExecute(() -> assertReading(helper, PUMP, Reading.automatic(65_535, Status.ON, Alarm.NONE)))
             .thenSucceed();
     }
 
@@ -216,7 +223,7 @@ public final class TerminalGameTest implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
     public void settingsBelongToTheDevice(GameTestHelper helper) {
         placePlant(helper, "");
-        DeviceSettings settings = new DeviceSettings("Main tank", BELOW_1000, new AnalogSignal(5));
+        DeviceSettings settings = new DeviceSettings("Main tank", BELOW_1000, LossReaction.OFF, new AnalogSignal(5));
         LevelSignals signals = LevelSignals.of(helper.getLevel());
         signals.configure(at(helper, TANK), settings);
         helper.startSequence()
@@ -264,7 +271,7 @@ public final class TerminalGameTest implements FabricGameTest {
         ChunkPos chunk = remoteChunk(helper, 9500);
         BlockPos kept = chunk.getBlockAt(8, 200, 8);
         BlockPos lost = kept.above(2);
-        DeviceSettings settings = new DeviceSettings("Sensor", BELOW_1000, new AnalogSignal(5));
+        DeviceSettings settings = new DeviceSettings("Sensor", BELOW_1000, LossReaction.OFF, new AnalogSignal(5));
         level.setChunkForced(chunk.x, chunk.z, true);
         for (BlockPos sensor : List.of(kept, lost)) {
             level.setBlockAndUpdate(sensor, ModBlocks.LIGHT_SENSOR.defaultBlockState());
@@ -291,7 +298,7 @@ public final class TerminalGameTest implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 500)
     public void alarmsStartAndEndByThemselves(GameTestHelper helper) {
         placePlant(helper, FULL_POWER);
-        LevelSignals.of(helper.getLevel()).configure(at(helper, TANK), new DeviceSettings("Main tank", BELOW_1000, null));
+        LevelSignals.of(helper.getLevel()).configure(at(helper, TANK), new DeviceSettings("Main tank", BELOW_1000, LossReaction.OFF, null));
         helper.startSequence()
             .thenWaitUntil(() -> helper.assertBlockProperty(TERMINAL, TerminalBlock.ALARM, true))
             .thenExecute(() -> {
@@ -305,20 +312,22 @@ public final class TerminalGameTest implements FabricGameTest {
                 assertAlarms(helper, "Main tank LOW ended");
                 helper.assertBlockProperty(TERMINAL, TerminalBlock.ALARM, false);
             })
-            // A program that stops needs no limits.
-            .thenExecute(() -> controller(helper).setSource("input a = red\noutput b = blue\nb = 1 / a"))
-            .thenIdle(SAMPLE_TICKS + 15)
+            // A program that stops needs no limits. The pump loses its signal later.
+            .thenExecute(() -> controller(helper).setSource("output b = blue\nb = 1 / b"))
+            .thenIdle(SAMPLE_TICKS)
             .thenExecute(() -> assertAlarms(helper, "Main tank LOW ended", " STOPPED active"))
+            .thenIdle(LOSS_TICKS)
+            .thenExecute(() -> assertAlarms(helper, "Main tank LOW ended", " STOPPED active", " NO_SIGNAL active"))
             .thenExecute(() -> controller(helper).setSource(FULL_POWER))
             .thenIdle(SAMPLE_TICKS)
-            .thenExecute(() -> assertAlarms(helper, "Main tank LOW ended", " STOPPED ended"))
+            .thenExecute(() -> assertAlarms(helper, "Main tank LOW ended", " STOPPED ended", " NO_SIGNAL ended"))
             .thenSucceed();
     }
 
     /** The margin is only for signals that move. */
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
     public void newLimitsCountImmediately(GameTestHelper helper) {
-        placePlant(helper, "");
+        placePlant(helper, FULL_POWER);
         setManual(helper, TANK, 1500);
         limit(helper, TANK, new AlarmLimits(2000, 65_535));
         helper.startSequence()
@@ -334,19 +343,148 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenSucceed();
     }
 
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
+    /** Nobody misses it, because it has no name and is not on the dashboard. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
     public void theAlarmOfARemovedDeviceEnds(GameTestHelper helper) {
-        placePlant(helper, "");
+        placePlant(helper, FULL_POWER);
         limit(helper, TANK, BELOW_1000);
         helper.startSequence()
             .thenWaitUntil(() -> assertAlarms(helper, " LOW active"))
-            .thenExecute(() -> terminal(helper).setOnDashboard(at(helper, TANK), true))
-            .thenIdle(SAMPLE_TICKS)
             .thenExecute(() -> helper.setBlock(TANK, Blocks.AIR))
+            .thenIdle(ALARM_TICKS)
+            .thenExecute(() -> assertAlarms(helper, " LOW ended"))
+            .thenExecute(() -> helper.assertValueEqual(terminal(helper).missingDevices(), List.of(), "missing devices"))
+            .thenSucceed();
+    }
+
+    /** A device can also be missed because its cable is cut. The terminal must not forget its name then. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1200)
+    public void aMissingDeviceIsReportedUntilItReturnsOrIsForgotten(GameTestHelper helper) {
+        placePlant(helper, FULL_POWER);
+        LevelSignals signals = LevelSignals.of(helper.getLevel());
+        long tank = at(helper, TANK);
+        signals.configure(tank, new DeviceSettings("Old name", AlarmLimits.NONE, LossReaction.OFF, null));
+        helper.startSequence()
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
+            .thenWaitUntil(() -> helper.assertValueEqual(terminal(helper).lastName(tank), "Old name", "known name"))
+            .thenExecute(() -> signals.configure(tank, new DeviceSettings("Main tank", AlarmLimits.NONE, LossReaction.OFF, null)))
+            .thenIdle(SAMPLE_TICKS)
+            .thenExecute(() -> helper.setBlock(TANK_CABLE, Blocks.AIR))
+            // Players replace cables, so this takes a moment.
+            .thenIdle(5 * TerminalBlockEntity.SAMPLE_TICKS - 5)
+            .thenExecute(() -> assertAlarms(helper))
+            .thenIdle(ALARM_TICKS)
+            .thenExecute(() -> {
+                assertAlarms(helper, "Main tank NOT_CONNECTED active");
+                assertReading(helper, TANK, Reading.automatic(Reading.NO_SIGNAL, Status.MISSING, Alarm.NOT_CONNECTED));
+            })
+            .thenExecute(() -> helper.setBlock(TANK_CABLE, ModBlocks.SIGNAL_CABLE))
             .thenIdle(UPDATE_TICKS)
             .thenExecute(() -> {
-                assertAlarms(helper, " LOW ended");
+                assertAlarms(helper, "Main tank NOT_CONNECTED ended");
+                assertReading(helper, TANK, Reading.automatic(0, Status.NORMAL, Alarm.NONE));
+            })
+            // Now the tank itself is gone, and with it its settings.
+            .thenExecute(() -> helper.setBlock(TANK, Blocks.AIR))
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, PUMP))
+            // It gets the full time again.
+            .thenIdle(3 * TerminalBlockEntity.SAMPLE_TICKS)
+            .thenExecute(() -> assertAlarms(helper, "Main tank NOT_CONNECTED ended"))
+            .thenIdle(ALARM_TICKS)
+            .thenExecute(() -> {
+                assertAlarms(helper, "Main tank NOT_CONNECTED ended", "Main tank NOT_CONNECTED active");
+                TerminalBlockEntity loaded = load(helper, terminal(helper).saveWithFullMetadata(helper.getLevel().registryAccess()));
+                for (TerminalBlockEntity terminal : List.of(terminal(helper), loaded)) {
+                    helper.assertValueEqual(terminal.missingDevices().contains(tank), true, "the tank is missing");
+                    helper.assertValueEqual(terminal.lastName(tank), "Main tank", "last name");
+                    helper.assertValueEqual(terminal.lastType(tank).getBlock(), ModBlocks.FLUID_TANK, "last type");
+                }
+                TerminalMenu menu = new TerminalMenu(3, terminal(helper), null);
+                TerminalUpdatePayload.Plant plant = menu.nextUpdate().orElseThrow().plant().orElseThrow();
+                helper.assertValueEqual(plant.devices().size(), 3, "devices in the list");
+                helper.assertValueEqual(plant.connected(), 2, "connected devices");
+                helper.assertValueEqual(plant.devices().getLast().name(), "Main tank", "name in the list");
+
+                menu.forget(at(helper, PUMP));
+                helper.assertValueEqual(menu.reply(), Reply.CONNECTED, "reply for the pump");
+                menu.forget(tank);
+                helper.assertValueEqual(menu.reply(), Reply.ACCEPTED, "reply for the tank");
+                assertAlarms(helper, "Main tank NOT_CONNECTED ended", "Main tank NOT_CONNECTED ended");
+                menu.forget(tank);
+                helper.assertValueEqual(menu.reply(), Reply.NOT_CONNECTED, "second reply for the tank");
+                helper.assertValueEqual(terminal(helper).missingDevices(), List.of(), "missing devices");
+            })
+            .thenIdle(ALARM_TICKS)
+            .thenExecute(() -> assertAlarms(helper, "Main tank NOT_CONNECTED ended", "Main tank NOT_CONNECTED ended"))
+            .thenSucceed();
+    }
+
+    /** The whole chain: a cut cable stops the program, and that stops the pump. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 800)
+    public void aCutCableStopsThePlantUntilItIsRepaired(GameTestHelper helper) {
+        placePlant(helper, """
+            input  level = white
+            output pump  = blue
+            pid    flow  = level to 40000 gain 1 integral 20 s
+            pump = flow""");
+        fill(helper, SUPPLY, 16);
+        // Close to the target, because the integral stands still while the pump is at its limit.
+        fill(helper, TANK, 9);
+        double[] integral = new double[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
+            .thenIdle(SAMPLE_TICKS)
+            .thenExecute(() -> {
+                assertAlarms(helper);
+                helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, true);
+            })
+            .thenExecute(() -> helper.setBlock(TANK_CABLE, Blocks.AIR))
+            // First the program loses the tank, and then the pump loses the program.
+            .thenIdle(2 * LOSS_TICKS)
+            .thenExecute(() -> {
+                assertAlarms(helper, " NO_SIGNAL active", " NO_SIGNAL active");
+                assertReading(helper, CONTROLLER, Reading.automatic(Reading.NO_SIGNAL, Status.WAITING, Alarm.NO_SIGNAL));
+                assertReading(helper, PUMP, Reading.automatic(0, Status.NO_SIGNAL, Alarm.NO_SIGNAL));
+                helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, false);
+                integral[0] = controller(helper).run().state().pids().get("flow").integral();
+                helper.assertTrue(integral[0] > 0, "the PID controller has not worked");
+            })
+            .thenIdle(60)
+            .thenExecute(() -> {
+                helper.assertValueEqual(controller(helper).run().state().pids().get("flow").integral(), integral[0], "integral");
+                helper.setBlock(TANK_CABLE, ModBlocks.SIGNAL_CABLE);
+            })
+            .thenIdle(SAMPLE_TICKS)
+            .thenExecute(() -> {
+                assertAlarms(helper, " NO_SIGNAL ended", " NO_SIGNAL ended");
+                helper.assertBlockProperty(PUMP, WaterPumpBlock.RUNNING, true);
+                helper.assertTrue(controller(helper).run().state().pids().get("flow").integral() > integral[0],
+                    "the program does not go on where it was");
+            })
+            .thenSucceed();
+    }
+
+    /** The graph shows a gap from then on. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
+    public void aRemovedDeviceStaysOnTheDashboard(GameTestHelper helper) {
+        placePlant(helper, FULL_POWER);
+        helper.startSequence()
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
+            .thenExecute(() -> {
+                terminal(helper).setOnDashboard(at(helper, TANK), true);
+                terminal(helper).setOnDashboard(at(helper, PUMP), true);
+            })
+            .thenIdle(SAMPLE_TICKS)
+            .thenExecute(() -> {
+                helper.setBlock(TANK, Blocks.AIR);
+                // Nobody misses this one, although the terminal does not see it again after the first line.
+                terminal(helper).setOnDashboard(at(helper, PUMP), false);
+                helper.setBlock(PUMP, Blocks.AIR);
+            })
+            .thenIdle(UPDATE_TICKS)
+            .thenExecute(() -> {
                 helper.assertValueEqual(terminal(helper).dashboard(), List.of(at(helper, TANK)), "dashboard");
+                helper.assertValueEqual(terminal(helper).missingDevices(), List.of(at(helper, TANK)), "missing devices");
                 int[] trend = terminal(helper).trends().getFirst();
                 helper.assertValueEqual(trend[0], 0, "first sample");
                 helper.assertValueEqual(trend[trend.length - 1], Trend.GAP, "last sample");
@@ -369,7 +507,7 @@ public final class TerminalGameTest implements FabricGameTest {
         BlockPos controller = middle.getBlockAt(8, 200, 8);
         BlockPos tank = far.getBlockAt(8, 200, 8);
         long device = tank.asLong();
-        DeviceSettings settings = new DeviceSettings("Far tank", BELOW_1000, new AnalogSignal(700));
+        DeviceSettings settings = new DeviceSettings("Far tank", BELOW_1000, LossReaction.OFF, new AnalogSignal(700));
 
         forceChunks(level, near, far, true);
         level.setBlockAndUpdate(start, ModBlocks.SCADA_TERMINAL.defaultBlockState());
@@ -396,17 +534,26 @@ public final class TerminalGameTest implements FabricGameTest {
                 List<TerminalUpdatePayload.Device> devices =
                     new TerminalMenu(1, terminal, null).nextUpdate().orElseThrow().plant().orElseThrow().devices();
                 helper.assertValueEqual(devices.stream().map(known -> known.type().getBlock()).toList(),
-                    List.of(ModBlocks.PROGRAMMABLE_CONTROLLER, Blocks.AIR), "blocks in the list");
+                    List.of(ModBlocks.PROGRAMMABLE_CONTROLLER, ModBlocks.FLUID_TANK), "blocks in the list");
                 helper.assertValueEqual(terminal.reading(controller.above().asLong()).status(), Status.RUNNING, "status");
-                helper.assertValueEqual(terminal.reading(device), Reading.MISSING, "reading");
+                helper.assertValueEqual(terminal.reading(device),
+                    Reading.automatic(Reading.NO_SIGNAL, Status.NOT_LOADED, Alarm.LOW), "reading");
                 assertLoaded(helper, controller, true);
                 helper.assertTrue(level.getChunkSource().getChunkNow(middle.x, middle.z) == null, "the middle chunk was loaded");
                 assertLoaded(helper, tank, false);
             })
             .thenExecute(() -> {
-                helper.assertValueEqual(terminal.activeAlarms(), 1, "active alarms");
+                assertOneActiveAlarm(helper, terminal);
                 helper.assertValueEqual(signals.settings(device), settings, "settings");
             })
+            // Also behind a cut cable, nobody knows how a device is that is not loaded.
+            .thenExecute(() -> level.setBlockAndUpdate(start.east(), Blocks.AIR.defaultBlockState()))
+            .thenWaitUntil(() -> helper.assertValueEqual(terminal.devices(), List.of(), "devices"))
+            .thenExecuteFor(ALARM_TICKS, () -> {
+                assertOneActiveAlarm(helper, terminal);
+                helper.assertValueEqual(terminal.reading(device).status(), Status.NOT_LOADED, "status behind the cut cable");
+            })
+            .thenExecute(() -> level.setBlockAndUpdate(start.east(), ModBlocks.SIGNAL_CABLE.defaultBlockState()))
             .thenExecute(() -> forceChunks(level, near, far, true))
             .thenWaitUntil(() -> assertLoaded(helper, tank, true))
             // The manual signal does not need the terminal.
@@ -419,13 +566,14 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenExecute(() -> forceChunks(level, near, far, false))
             .thenWaitUntil(() -> assertLoaded(helper, start, false))
             .thenWaitUntil(() -> assertLoaded(helper, tank, false))
-            // The tank comes last. A tank that is loaded without a connection to the terminal counts as removed.
-            .thenExecute(() -> forceChunks(level, near, new ChunkPos(far.x - 3, far.z), true))
-            .thenWaitUntil(() -> {
-                for (BlockPos pos : BlockPos.betweenClosed(start, far.getBlockAt(0, 200, 8).west())) {
-                    assertLoaded(helper, pos, true);
-                }
+            // Both ends come first. A tank is not cut off while the way to it is not loaded.
+            .thenExecute(() -> {
+                level.setChunkForced(near.x, near.z, true);
+                level.setChunkForced(far.x, far.z, true);
             })
+            .thenWaitUntil(() -> assertTicking(helper, start))
+            .thenWaitUntil(() -> assertLoaded(helper, tank, true))
+            .thenExecuteFor(ALARM_TICKS, () -> assertOneActiveAlarm(helper, (TerminalBlockEntity) level.getBlockEntity(start)))
             .thenExecute(() -> forceChunks(level, near, far, true))
             .thenWaitUntil(() -> assertRemoteReading(helper, (TerminalBlockEntity) level.getBlockEntity(start), device, 700, Alarm.LOW))
             .thenExecute(() -> {
@@ -435,10 +583,43 @@ public final class TerminalGameTest implements FabricGameTest {
                 helper.assertValueEqual(loaded.alarms(), terminal.alarms(), "alarms");
                 assertOneActiveAlarm(helper, loaded);
             })
-            .thenExecute(() -> {
-                forceChunks(level, near, new ChunkPos(far.x - 3, far.z), false);
-                forceChunks(level, near, far, false);
-            })
+            .thenExecute(() -> forceChunks(level, near, far, false))
+            .thenSucceed();
+    }
+
+    /**
+     * Devices also connect to each other, so a solid block of them is a plant. Its far corner has a name.
+     *
+     * <p>In a batch of its own: so many new devices are too much work for one tick of the engine, and that
+     * delays the signals of every other test. Alone, the ticks are much shorter, so many of them pass until the
+     * chunk is loaded.
+     */
+    @GameTest(template = EMPTY_STRUCTURE, batch = "largePlant", timeoutTicks = 20_000)
+    public void aDeviceBehindTheEndOfTheListIsNotMissing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = remoteChunk(helper, 11_000);
+        BlockPos start = chunk.getBlockAt(0, 200, 0);
+        BlockPos corner = chunk.getBlockAt(15, 203, 15);
+        BlockState source = device(ModBlocks.SIGNAL_TEST_BLOCK, 3, DyeColor.WHITE);
+        level.setChunkForced(chunk.x, chunk.z, true);
+        level.setBlockAndUpdate(start.below(), ModBlocks.SCADA_TERMINAL.defaultBlockState());
+        List<BlockPos> bottom = BlockPos.betweenClosedStream(start, corner.atY(200)).map(BlockPos::immutable).toList();
+        List<BlockPos> others = BlockPos.betweenClosedStream(start.above(), corner).map(BlockPos::immutable).toList();
+        bottom.forEach(pos -> level.setBlockAndUpdate(pos, source));
+        BlockPos.betweenClosed(corner.atY(201), corner).forEach(pos -> level.setBlockAndUpdate(pos, source));
+        LevelSignals.of(level).configure(corner.asLong(), new DeviceSettings("Corner", AlarmLimits.NONE, LossReaction.OFF, null));
+        TerminalBlockEntity terminal = (TerminalBlockEntity) level.getBlockEntity(start.below());
+        helper.startSequence()
+            .thenWaitUntil(() -> assertTicking(helper, start))
+            .thenWaitUntil(() -> helper.assertValueEqual(terminal.lastName(corner.asLong()), "Corner", "known name"))
+            .thenExecute(() -> others.forEach(pos -> level.setBlockAndUpdate(pos, source)))
+            .thenWaitUntil(() -> helper.assertTrue(terminal.isIncomplete(), "the list still has room"))
+            .thenExecute(() -> helper.assertValueEqual(terminal.missingDevices(), List.of(corner.asLong()), "missing devices"))
+            .thenExecuteFor(ALARM_TICKS, () -> helper.assertValueEqual(terminal.alarms(), List.of(), "alarms"))
+            .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, false))
+            // Removing the devices is a lot of work as well. The tests of the next batch must not wait for it.
+            .thenWaitUntil(() -> assertLoaded(helper, start, false))
+            .thenIdle(20)
             .thenSucceed();
     }
 
@@ -450,12 +631,12 @@ public final class TerminalGameTest implements FabricGameTest {
         terminal(helper).setOnDashboard(-7, true);
         CompoundTag saved = terminal(helper).saveWithFullMetadata(registries);
         helper.assertValueEqual(saved.getString("id"), "signal_industries:scada_terminal", "saved id");
-        helper.assertValueEqual(saved.getInt("version"), 1, "saved version");
+        helper.assertValueEqual(saved.getInt("version"), 2, "saved version");
         helper.assertValueEqual(load(helper, saved).dashboard(), List.of(5L, -7L), "loaded dashboard");
 
         saved.putLongArray("dashboard", IntStream.range(0, 100).mapToLong(i -> i).toArray());
         ListTag alarms = new ListTag();
-        for (int kind : new int[] {-1, 0, 1, 3, 4, 100}) {
+        for (int kind : new int[] {-1, 0, 1, 3, Alarm.values().length, 100}) {
             CompoundTag alarm = new CompoundTag();
             alarm.putByte("alarm", (byte) kind);
             alarm.putLong("end", AlarmHistory.Entry.ACTIVE);
@@ -465,17 +646,38 @@ public final class TerminalGameTest implements FabricGameTest {
             alarms.add(alarm);
         }
         saved.put("alarms", alarms);
+        // The first one is only a position. The block of the second one belongs to a mod that is not there any more.
+        ListTag devices = new ListTag();
+        for (int i = 0; i < TerminalBlockEntity.MAX_DEVICES + 5; i++) {
+            CompoundTag device = new CompoundTag();
+            device.putLong("pos", 1000 + i);
+            if (i == 1) {
+                CompoundTag type = new CompoundTag();
+                type.putString("Name", "unknown:block");
+                device.put("type", type);
+                device.putString("name", "x".repeat(5000));
+            }
+            devices.add(device);
+        }
+        saved.put("devices", devices);
         TerminalBlockEntity loaded = load(helper, saved);
         helper.assertValueEqual(loaded.dashboard().size(), TerminalBlockEntity.MAX_DASHBOARD_SIZE, "size of the dashboard");
         helper.assertValueEqual(loaded.alarms().stream().map(AlarmHistory.Entry::alarm).toList(),
             List.of(Alarm.LOW, Alarm.STOPPED), "loaded alarms");
+        helper.assertValueEqual(loaded.missingDevices().size(),
+            TerminalBlockEntity.MAX_DASHBOARD_SIZE + TerminalBlockEntity.MAX_DEVICES, "missing devices");
+        helper.assertValueEqual(loaded.lastType(1001).getBlock(), Blocks.AIR, "unknown block");
+        helper.assertValueEqual(loaded.lastName(1001).length(), DeviceSettings.MAX_NAME_LENGTH, "length of the name");
         // Clients refuse a packet with texts that are too long.
         loaded.setLevel(helper.getLevel());
         transfer(helper, new TerminalMenu(1, loaded, null).nextUpdate().orElseThrow());
 
         saved.remove("dashboard");
         saved.putString("alarms", "?");
+        // Version 1 did not have this list.
+        saved.remove("devices");
         helper.assertValueEqual(load(helper, saved).alarms(), List.of(), "alarms");
+        helper.assertValueEqual(load(helper, saved).missingDevices(), List.of(), "missing devices");
         helper.succeed();
     }
 
@@ -534,20 +736,33 @@ public final class TerminalGameTest implements FabricGameTest {
             // Nothing else changes after this update, because it is still the same tick.
             .thenExecute(() -> {
                 server.nextUpdate().ifPresent(update -> client.receive(transfer(helper, update)));
-                LevelSignals.of(helper.getLevel()).configure(at(helper, TANK), new DeviceSettings("Tank", new AlarmLimits(1, 65_535), null));
+                LevelSignals.of(helper.getLevel()).configure(at(helper, TANK), new DeviceSettings("Tank", new AlarmLimits(1, 65_535), LossReaction.FULL, null));
                 List<TerminalUpdatePayload.Device> devices = send(helper, server, client).plant().orElseThrow().devices();
                 helper.assertValueEqual(devices.stream().map(TerminalUpdatePayload.Device::name).toList(), List.of("", "Tank", ""), "names");
+                helper.assertValueEqual(devices.stream().map(TerminalUpdatePayload.Device::lossReaction).toList(),
+                    List.of(LossReaction.OFF, LossReaction.FULL, LossReaction.OFF), "reactions");
             })
             .thenExecute(() -> helper.setBlock(PUMP, Blocks.AIR))
             .thenExecute(() -> fill(helper, TANK, 2))
-            .thenExecuteFor(UPDATE_TICKS, () -> {
+            .thenExecuteFor(ALARM_TICKS, () -> {
                 server.nextUpdate().ifPresent(update -> client.receive(transfer(helper, update)));
                 assertSame(helper, server, client);
             })
             .thenExecute(() -> {
                 helper.assertValueEqual(client.plant().dashboard().size(), 2, "size of the dashboard");
-                helper.assertValueEqual(client.reading(at(helper, PUMP)), Reading.MISSING, "reading of the removed pump");
-                helper.assertValueEqual(client.alarms().active(), 0, "active alarms");
+                helper.assertValueEqual(client.reading(at(helper, PUMP)),
+                    Reading.automatic(Reading.NO_SIGNAL, Status.MISSING, Alarm.NOT_CONNECTED), "reading of the removed pump");
+                helper.assertFalse(client.isConnected(at(helper, PUMP)), "the client believes that the pump is connected");
+                helper.assertTrue(client.isConnected(at(helper, TANK)), "the client believes that the tank is missing");
+                helper.assertValueEqual(client.alarms().active(), 1, "active alarms");
+            })
+            .thenExecute(() -> {
+                server.nextUpdate().ifPresent(update -> client.receive(transfer(helper, update)));
+                server.forget(at(helper, PUMP));
+                TerminalUpdatePayload.Plant plant = send(helper, server, client).plant().orElseThrow();
+                helper.assertValueEqual(plant.devices().size(), 2, "devices without the pump");
+                helper.assertValueEqual(plant.dashboard().size(), 1, "size of the dashboard without the pump");
+                helper.assertValueEqual(client.alarms().active(), 0, "active alarms without the pump");
             })
             .thenSucceed();
     }
@@ -562,13 +777,13 @@ public final class TerminalGameTest implements FabricGameTest {
         int id = menu.containerId;
         long tank = at(helper, TANK);
         long pump = at(helper, PUMP);
-        DeviceSettings expected = new DeviceSettings("Main tank", new AlarmLimits(5, 70), null);
-        ConfigureDevicePayload valid = new ConfigureDevicePayload(id, tank, "  Main tank ", 5, 70, true);
+        DeviceSettings expected = new DeviceSettings("Main tank", new AlarmLimits(5, 70), LossReaction.KEEP, null);
+        ConfigureDevicePayload valid = new ConfigureDevicePayload(id, tank, "  Main tank ", 5, 70, LossReaction.KEEP, true);
 
         helper.startSequence()
             .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
             .thenExecute(() -> {
-                ModNetworking.receive(new ConfigureDevicePayload(id + 1, tank, "x", 0, 65_535, true), player);
+                ModNetworking.receive(new ConfigureDevicePayload(id + 1, tank, "x", 0, 65_535, LossReaction.OFF, true), player);
                 ModNetworking.receive(new ManualSignalPayload(id + 1, tank, 7), player);
                 assertSettings(helper, menu, TANK, DeviceSettings.DEFAULT, Reply.NONE);
                 ModNetworking.receive(valid, player);
@@ -576,7 +791,7 @@ public final class TerminalGameTest implements FabricGameTest {
                 helper.assertValueEqual(terminal(helper).dashboard(), List.of(tank), "dashboard");
                 ModNetworking.receive(new ManualSignalPayload(id, tank, 7), player);
                 assertSettings(helper, menu, TANK, expected, Reply.TOO_FAST);
-                ModNetworking.receive(new ConfigureDevicePayload(id, tank, "x", 0, 65_535, true), player);
+                ModNetworking.receive(new ConfigureDevicePayload(id, tank, "x", 0, 65_535, LossReaction.OFF, true), player);
                 assertSettings(helper, menu, TANK, expected, Reply.TOO_FAST);
             })
             .thenIdle(ModNetworking.REQUEST_INTERVAL)
@@ -593,7 +808,7 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenExecute(() -> {
                 // The checks of the numbers and devices, without the limit for the frequency.
                 for (int[] limits : new int[][] {{-1, 5}, {5, 65_536}, {5, 5}, {6, 5}, {Integer.MIN_VALUE, Integer.MAX_VALUE}}) {
-                    menu.configure(tank, "x", limits[0], limits[1], false);
+                    menu.configure(tank, "x", limits[0], limits[1], LossReaction.OFF, false);
                     assertSettings(helper, menu, TANK, expected, Reply.INVALID);
                 }
                 for (int signal : new int[] {-2, 65_536, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
@@ -602,7 +817,7 @@ public final class TerminalGameTest implements FabricGameTest {
                 }
                 // These devices exist, or could exist, but this terminal has no connection to them.
                 for (BlockPos other : List.of(SUPPLY, TANK_CABLE, TERMINAL, TANK.above(5))) {
-                    menu.configure(at(helper, other), "x", 1, 2, true);
+                    menu.configure(at(helper, other), "x", 1, 2, LossReaction.OFF, true);
                     assertSettings(helper, menu, other, DeviceSettings.DEFAULT, Reply.NOT_CONNECTED);
                     menu.setManualSignal(at(helper, other), 5);
                     assertSettings(helper, menu, other, DeviceSettings.DEFAULT, Reply.NOT_CONNECTED);
@@ -610,6 +825,12 @@ public final class TerminalGameTest implements FabricGameTest {
                 // A controller has no signal that could be replaced.
                 menu.setManualSignal(at(helper, CONTROLLER), 5);
                 assertSettings(helper, menu, CONTROLLER, DeviceSettings.DEFAULT, Reply.NOT_CONNECTED);
+                ModNetworking.receive(new ForgetDevicePayload(id + 1, tank), player);
+                assertSettings(helper, menu, TANK, expected, Reply.NOT_CONNECTED);
+                ModNetworking.receive(new ForgetDevicePayload(id, tank), player);
+                assertSettings(helper, menu, TANK, expected, Reply.CONNECTED);
+                menu.forget(at(helper, TANK.above(5)));
+                assertSettings(helper, menu, TANK, expected, Reply.NOT_CONNECTED);
                 helper.assertValueEqual(terminal(helper).dashboard(), List.of(tank), "dashboard");
             })
             .thenExecute(() -> {
@@ -646,23 +867,27 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenWaitUntil(() -> helper.assertValueEqual(terminal(helper).devices().size(), devices.size(), "devices"))
             .thenExecute(() -> {
                 for (int i = 0; i < devices.size(); i++) {
-                    menu.configure(at(helper, devices.get(i)), "Sensor " + i, 0, 65_535, true);
+                    menu.configure(at(helper, devices.get(i)), "Sensor " + i, 0, 65_535, LossReaction.OFF, true);
                     helper.assertValueEqual(menu.reply(), i < TerminalBlockEntity.MAX_DASHBOARD_SIZE ? Reply.ACCEPTED
                         : Reply.DASHBOARD_FULL, "reply for device " + i);
                 }
                 helper.assertValueEqual(terminal(helper).dashboard(), devices.stream()
                     .limit(TerminalBlockEntity.MAX_DASHBOARD_SIZE).map(pos -> at(helper, pos)).toList(), "dashboard");
-                menu.configure(at(helper, devices.getFirst()), "", 0, 65_535, false);
+                menu.configure(at(helper, devices.getFirst()), "", 0, 65_535, LossReaction.OFF, false);
                 helper.assertValueEqual(terminal(helper).dashboard().size(), TerminalBlockEntity.MAX_DASHBOARD_SIZE - 1, "size");
             })
             // Players can still take a device off the dashboard after it is gone.
-            .thenExecute(() -> helper.setBlock(devices.get(1), Blocks.AIR))
+            .thenExecute(() -> helper.setBlock(devices.getLast(), Blocks.AIR))
+            .thenExecute(() -> terminal(helper).setOnDashboard(at(helper, devices.getLast()), true))
             .thenExecute(() -> {
-                menu.configure(at(helper, devices.get(1)), "", 0, 65_535, true);
+                menu.configure(at(helper, devices.getLast()), "", 0, 65_535, LossReaction.OFF, true);
                 helper.assertValueEqual(menu.reply(), Reply.NOT_CONNECTED, "reply");
-                menu.configure(at(helper, devices.get(1)), "", 0, 65_535, false);
+            })
+            .thenIdle(UPDATE_TICKS)
+            .thenExecute(() -> {
+                menu.forget(at(helper, devices.getLast()));
                 helper.assertValueEqual(menu.reply(), Reply.ACCEPTED, "reply");
-                helper.assertFalse(terminal(helper).dashboard().contains(at(helper, devices.get(1))), "still on the dashboard");
+                helper.assertFalse(terminal(helper).dashboard().contains(at(helper, devices.getLast())), "still on the dashboard");
             })
             .thenSucceed();
     }
@@ -692,7 +917,7 @@ public final class TerminalGameTest implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void namesAreLimitedWhileReadingARequest(GameTestHelper helper) {
         ConfigureDevicePayload longest = new ConfigureDevicePayload(3, Long.MIN_VALUE,
-            "ก".repeat(DeviceSettings.MAX_NAME_LENGTH), 5, 6, true);
+            "ก".repeat(DeviceSettings.MAX_NAME_LENGTH), 5, 6, LossReaction.KEEP, true);
         RegistryFriendlyByteBuf buffer = buffer(helper);
         ConfigureDevicePayload.CODEC.encode(buffer, longest);
         helper.assertValueEqual(ConfigureDevicePayload.CODEC.decode(buffer), longest, "request");
@@ -707,6 +932,19 @@ public final class TerminalGameTest implements FabricGameTest {
             return;
         }
         helper.fail("The request was accepted");
+    }
+
+    /** This mod's screen sends only known ones. The others become the safe one. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void anUnknownReactionInARequestSwitchesOff(GameTestHelper helper) {
+        for (int reaction : new int[] {-1, LossReaction.values().length, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+            RegistryFriendlyByteBuf buffer = buffer(helper);
+            buffer.writeVarInt(3).writeVarLong(5).writeUtf("x");
+            buffer.writeVarInt(5).writeVarInt(6).writeVarInt(reaction).writeBoolean(true);
+            helper.assertValueEqual(ConfigureDevicePayload.CODEC.decode(buffer),
+                new ConfigureDevicePayload(3, 5, "x", 5, 6, LossReaction.OFF, true), "request with " + reaction);
+        }
+        helper.succeed();
     }
 
     private static void placePlant(GameTestHelper helper, String program) {
@@ -750,7 +988,7 @@ public final class TerminalGameTest implements FabricGameTest {
     private static void limit(GameTestHelper helper, BlockPos pos, AlarmLimits limits) {
         LevelSignals signals = LevelSignals.of(helper.getLevel());
         long device = at(helper, pos);
-        signals.configure(device, new DeviceSettings("", limits, signals.settings(device).manualSignal()));
+        signals.configure(device, new DeviceSettings("", limits, LossReaction.OFF, signals.settings(device).manualSignal()));
     }
 
     private static int signal(GameTestHelper helper, BlockPos cable, DyeColor channel) {
@@ -824,7 +1062,7 @@ public final class TerminalGameTest implements FabricGameTest {
     }
 
     private static void assertStatus(GameTestHelper helper, BlockPos pos, int signal, Status status) {
-        assertReading(helper, pos, new Reading(signal, status, Alarm.NONE, Reading.NO_SIGNAL));
+        assertReading(helper, pos, Reading.automatic(signal, status, Alarm.NONE));
     }
 
     /** Each one as its name, the reason, and whether it is active. The oldest one comes first. */

@@ -27,6 +27,14 @@ public interface SignalPart {
     default void loadedFromChunk(LevelChunk chunk) {
     }
 
+    /**
+     * Whether anything that is saved with the chunk has changed since the last call. The caller then has to mark
+     * the chunk, because Minecraft does not notice changes in the engine.
+     */
+    default boolean takeChanges() {
+        return false;
+    }
+
     /** Removes this part from the engine. */
     void remove();
 }

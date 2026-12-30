@@ -56,7 +56,7 @@ public final class LargeFactoryGameTest implements FabricGameTest {
         .toArray(Block[]::new);
     private final List<Block> logic = blocks.stream().filter(b -> b.kind() == Kind.LOGIC).toList();
 
-    @GameTest(template = EMPTY_STRUCTURE, batch = "largeFactory", timeoutTicks = 4000)
+    @GameTest(template = EMPTY_STRUCTURE, batch = "largeFactory", timeoutTicks = 20_000)
     public void breakingTheCenterOfALargeFactory(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos center = remoteChunk(helper, 7000).getBlockAt(8, 200, 8);
@@ -104,6 +104,9 @@ public final class LargeFactoryGameTest implements FabricGameTest {
             .thenExecuteFor(LOOP_TICKS, () -> loops[0] = assertLoopsRun(helper, center, false, loops[0]))
             .thenWaitUntil(() -> assertTerminal(helper, center, false))
             .thenExecute(() -> chunks.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false)))
+            // The tests of another batch must not wait for all this work.
+            .thenWaitUntil(() -> blocks.forEach(b -> assertLoaded(helper, at(center, b), false)))
+            .thenIdle(20)
             .thenSucceed();
     }
 

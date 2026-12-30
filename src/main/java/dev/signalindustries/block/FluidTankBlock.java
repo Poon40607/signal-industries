@@ -48,6 +48,11 @@ public final class FluidTankBlock extends SensorBlock implements EntityBlock {
         return AnalogSignal.ofFraction(amount, FluidTankBlockEntity.CAPACITY);
     }
 
+    @Override
+    protected boolean measuresRegularly() {
+        return false;
+    }
+
     /** One unit of the signal is a quarter of a millibucket, so whole millibuckets are exact. */
     @Override
     public Component meaning(AnalogSignal signal) {

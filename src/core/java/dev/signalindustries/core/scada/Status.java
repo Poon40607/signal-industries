@@ -13,6 +13,14 @@ public enum Status {
     RUNNING,
     /** A controller whose program has a mistake or a fault. */
     STOPPED,
-    /** The device is on the dashboard, but there is no connection to it at the moment. */
-    MISSING
+    /** The device has a name or is on the dashboard, but there is no connection to it any more. */
+    MISSING,
+    /** A machine that has lost its signal and does what is set for this case. */
+    NO_SIGNAL,
+    /** A controller whose program is paused, because it has lost an input. */
+    WAITING,
+    /** The device, or something on the way to it, is in a chunk that is not loaded or does not run. */
+    NOT_LOADED,
+    /** Switched off because of a mistake in this mod. */
+    FAILED
 }

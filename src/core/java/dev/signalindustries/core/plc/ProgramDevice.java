@@ -8,23 +8,16 @@ import dev.signalindustries.core.network.SignalNode;
 import dev.signalindustries.core.signal.AnalogSignal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Runs a program in a signal engine. It scans once per step, but sleeps while another scan would
- * change nothing.
+ * change nothing. While the program is paused or stopped, it sends no signals.
  *
  * <p>On each of its cables there is a port for every input and output of the program. An input is the
  * strongest signal of all cables, and an output goes to all of them. The cables stay separate networks.
  */
 public final class ProgramDevice implements DeviceLogic {
-    /**
-     * How many steps a new program waits before its first scan. Until the first signals arrive, all
-     * inputs are 0, and a program that divides by one of them would stop at once. When a world loads,
-     * the neighbouring chunks may also come a few ticks later. Has to be shorter than the time for which
-     * a redstone output keeps its power after loading.
-     */
-    public static final int START_DELAY = 10;
-
     /**
      * Makes a unit of {@link #work} take about as long as the other units of the engine. Measured, see
      * docs/benchmarks/signal-engine.md.
@@ -33,21 +26,28 @@ public final class ProgramDevice implements DeviceLogic {
 
     private final SignalEngine engine;
     private final ProgramRun run;
-    private final Runnable onFault;
+    private final Consumer<RuntimeException> onMistake;
+    private final Runnable onChange;
     private final int cables;
     private final int inputs;
     private final int outputs;
     private final SignalDevice device;
-    private int stepsUntilStart = START_DELAY;
+    private boolean sending = true;
 
     /**
      * @param region of the device, see {@link SignalEngine#addCable(long)}
-     * @param onFault called during a step, so it must not change the engine
+     * @param run what {@link Program#start} or {@link Program#resume} returns
+     * @param onChange called when the program pauses, continues or stops. This happens during a step, so it must
+     *     not change the engine.
+     * @param onMistake see {@link DeviceLogic#failed}
      */
-    public ProgramDevice(SignalEngine engine, long region, List<SignalNode> cables, Program program, Runnable onFault) {
+    public ProgramDevice(SignalEngine engine, long region, List<SignalNode> cables, ProgramRun run, Runnable onChange,
+                         Consumer<RuntimeException> onMistake) {
         this.engine = engine;
-        this.run = program.start();
-        this.onFault = onFault;
+        this.run = run;
+        this.onChange = onChange;
+        this.onMistake = onMistake;
+        Program program = run.program();
         this.cables = cables.size();
         this.inputs = program.inputs().size();
         this.outputs = program.outputs().size();
@@ -78,31 +78,43 @@ public final class ProgramDevice implements DeviceLogic {
 
     @Override
     public void evaluate(Ports ports) {
-        if (run.fault().isPresent()) {
-            return;
-        }
-        if (stepsUntilStart > 0) {
-            stepsUntilStart--;
-            engine.wake(device);
-            return;
-        }
-        run.scan(input -> {
-            AnalogSignal strongest = AnalogSignal.ZERO;
-            for (int cable = 0; cable < cables; cable++) {
-                strongest = strongest.max(ports.read(port(cable, input)));
-            }
-            return strongest;
-        });
+        run.scan(input -> strongest(ports, input));
         for (int output = 0; output < outputs; output++) {
             for (int cable = 0; cable < cables; cable++) {
-                ports.write(port(cable, inputs + output), run.output(output));
+                int port = port(cable, inputs + output);
+                // Also while the program waits for its first signals. Otherwise two controllers that send
+                // signals to each other would wait forever.
+                if (run.isSending()) {
+                    ports.write(port, run.output(output));
+                } else {
+                    ports.stop(port);
+                }
             }
         }
-        if (run.fault().isPresent()) {
-            onFault.run();
-        } else if (!run.isSettled()) {
+        if (run.isSending() != sending) {
+            sending = run.isSending();
+            onChange.run();
+        }
+        if (!run.isSettled()) {
             engine.wake(device);
         }
+    }
+
+    /** Null if there is no signal on any cable. */
+    private AnalogSignal strongest(Ports ports, int input) {
+        AnalogSignal strongest = null;
+        for (int cable = 0; cable < cables; cable++) {
+            int port = port(cable, input);
+            if (ports.hasSignal(port)) {
+                strongest = strongest == null ? ports.read(port) : strongest.max(ports.read(port));
+            }
+        }
+        return strongest;
+    }
+
+    @Override
+    public void failed(RuntimeException error) {
+        onMistake.accept(error);
     }
 
     @Override

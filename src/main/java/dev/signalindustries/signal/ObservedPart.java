@@ -18,7 +18,7 @@ public interface ObservedPart extends SignalPart {
     /** False for a short time after loading, while {@link #signal} and {@link #status} can still be wrong. */
     boolean isReady();
 
-    /** Null if this kind of device has no signal of its own. */
+    /** Null if there is none, or if this kind of device has no signal of its own. */
     @Nullable
     AnalogSignal signal();
 

@@ -27,13 +27,14 @@ final class SignalNetwork {
         }
     }
 
+    /** Null if there is no signal. */
     AnalogSignal signal(int channel) {
-        return channels[channel] == null ? AnalogSignal.ZERO : channels[channel].value;
+        return channels[channel] == null ? null : channels[channel].value;
     }
 
     static final class Channel {
         final List<PortGroup> groups = new ArrayList<>(2);
-        AnalogSignal value = AnalogSignal.ZERO;
+        AnalogSignal value;
         boolean queued;
     }
 }

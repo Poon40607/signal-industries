@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Timeout;
 class RandomProgramTest {
     private static final List<String> PIECES = List.of("input", "output", "var", "timer", "counter", "for", "reset", "if",
         "then", "elseif", "else", "end", "and", "or", "not", "mod", "on", "off", "=", "==", "!=", "<", "<=", ">", ">=",
-        "filter", "over", "pid", "to", "gain", "integral", "derivative", "limit", "every",
+        "missing", "filter", "over", "pid", "to", "gain", "integral", "derivative", "limit", "every",
         "+", "-", "*", "/", "(", ")", "\n", "\n", "a", "b", "white", "red", "5", "0", "1.5", "s", "ticks", "# x", "$", "\u0E01\u0E34");
 
     /** Whatever a player or a modified client sends, the only possible result is a program or an error. */
@@ -67,7 +67,7 @@ class RandomProgramTest {
         }
         for (int step = 0; step < 5; step++) {
             int value = step * 16_000;
-            run.scan(i -> new AnalogSignal(value));
+            run.scan(i -> value == 0 ? null : new AnalogSignal(value));
         }
         return true;
     }
@@ -111,6 +111,51 @@ class RandomProgramTest {
         assertTrue(slept > 10_000, "hardly any controller slept: " + slept);
         assertTrue(changed > 10_000, "hardly any output changed: " + changed);
         assertTrue(faults > 100 && faults < 1_000, "programs that stopped: " + faults);
+    }
+
+    /** A controller whose chunk is unloaded in between has to continue as if nothing had happened. */
+    @Test
+    void savingAndLoadingDoesNotChangeTheOutputs() throws ProgramException {
+        Random random = new Random(4);
+        int loaded = 0;
+        int changed = 0;
+        int faults = 0;
+        int paused = 0;
+        for (int i = 0; i < 3_000; i++) {
+            String text = new Generator(random).program();
+            Program program = Program.compile(text);
+            ProgramRun original = program.start();
+            ProgramRun copy = program.start();
+            int[] inputs = {0, 0};
+            // Saving is exact while no input is in the short time between its last signal and its loss.
+            int stepsWithSameInputs = 0;
+            for (int step = 0; step < 120; step++) {
+                stepsWithSameInputs++;
+                if (random.nextInt(30) == 0) {
+                    inputs[random.nextInt(2)] = random.nextInt(5) * 20_000 - 20_000;
+                    stepsWithSameInputs = 0;
+                }
+                if (stepsWithSameInputs > 21 && random.nextInt(5) == 0) {
+                    // Compiled again, as in the game.
+                    copy = Program.compile(text).resume(copy.state());
+                    loaded++;
+                }
+                List<AnalogSignal> before = outputs(original);
+                for (ProgramRun run : List.of(original, copy)) {
+                    run.scan(input -> inputs[input] < 0 ? null : new AnalogSignal(inputs[input]));
+                }
+                assertEquals(outputs(original), outputs(copy), "step " + step + " of\n" + text);
+                assertEquals(original.fault(), copy.fault());
+                assertEquals(original.isPaused(), copy.isPaused());
+                changed += outputs(original).equals(before) ? 0 : 1;
+            }
+            faults += original.fault().isPresent() ? 1 : 0;
+            paused += original.isPaused() ? 1 : 0;
+        }
+        assertTrue(loaded > 10_000, "hardly any program was loaded: " + loaded);
+        assertTrue(changed > 10_000, "hardly any output changed: " + changed);
+        assertTrue(faults > 100 && faults < 1_500, "programs that stopped: " + faults);
+        assertTrue(paused > 100 && paused < 2_500, "programs that paused: " + paused);
     }
 
     private static List<AnalogSignal> outputs(ProgramRun run) {
@@ -216,7 +261,11 @@ class RandomProgramTest {
 
         private String condition(int depth) {
             if (depth == 0 || random.nextInt(3) == 0) {
-                return random.nextInt(6) == 0 ? (random.nextBoolean() ? "on" : "off") : pick(switches);
+                return switch (random.nextInt(24)) {
+                    case 0, 1, 2 -> random.nextBoolean() ? "on" : "off";
+                    case 3 -> random.nextBoolean() ? "missing a" : "missing b";
+                    default -> pick(switches);
+                };
             }
             return switch (random.nextInt(4)) {
                 case 0 -> "not (" + condition(depth - 1) + ")";

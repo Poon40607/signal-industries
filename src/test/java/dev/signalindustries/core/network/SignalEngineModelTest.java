@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.signalindustries.core.signal.AnalogSignal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,6 +28,7 @@ class SignalEngineModelTest {
     private static final int CIRCUITS = 60;
     private static final int STEPS = 80;
     private static final int[] CHANNELS = {0, 7, 15};
+    private static final int NO_SIGNAL = -1;
 
     @ParameterizedTest
     @CsvSource({"1, 1", "1, 4", "1, 1000", "13, 1", "13, 4", "13, 1000", "1000000, 1", "1000000, 4", "1000000, 1000"})
@@ -57,7 +59,8 @@ class SignalEngineModelTest {
                 List<Integer> actual = new ArrayList<>();
                 List<Integer> expected = new ArrayList<>();
                 for (int channel : CHANNELS) {
-                    actual.add(node.signal(channel).value());
+                    actual.add(node.hasSignal(channel) ? node.signal(channel).value() : NO_SIGNAL);
+                    assertTrue(node.hasSignal(channel) || node.signal(channel).value() == 0);
                     expected.add(model.signal(node, channel));
                 }
                 assertEquals(expected, actual, label + ", step " + step);
@@ -138,12 +141,17 @@ class SignalEngineModelTest {
             int[] inputs = new int[specs.length];
             for (int i = 0; i < specs.length; i++) {
                 if (specs[i].direction() == PortSpec.Direction.INPUT) {
-                    inputs[i] = ports.read(i).value();
+                    inputs[i] = ports.hasSignal(i) ? ports.read(i).value() : NO_SIGNAL;
                 }
             }
             for (int i = 0; i < specs.length; i++) {
                 if (specs[i].direction() == PortSpec.Direction.OUTPUT) {
-                    ports.write(i, new AnalogSignal(device.compute(inputs, i)));
+                    int result = device.compute(inputs, i);
+                    if (result == NO_SIGNAL) {
+                        ports.stop(i);
+                    } else {
+                        ports.write(i, new AnalogSignal(result));
+                    }
                 }
             }
         }, specs);
@@ -186,15 +194,20 @@ class SignalEngineModelTest {
             this.offset = offset;
             this.driven = new int[specs.length];
             this.next = new int[specs.length];
+            Arrays.fill(next, NO_SIGNAL);
         }
 
-        /** Scrambles the inputs, so that a value from the wrong step gives a different result. */
+        /** Scrambles the inputs, so that a value from the wrong step gives a different result. Often there is none, or 0. */
         int compute(int[] inputs, int port) {
             int hash = offset + port;
             for (int input : inputs) {
                 hash = hash * 31 + input;
             }
-            return Math.floorMod(hash, 65_536);
+            return switch (Math.floorMod(hash, 7)) {
+                case 0 -> NO_SIGNAL;
+                case 1 -> 0;
+                default -> Math.floorMod(hash, 65_536);
+            };
         }
     }
 
@@ -211,7 +224,7 @@ class SignalEngineModelTest {
         }
 
         int signal(SignalNode node, int channel) {
-            return signals.getOrDefault(List.of(groups.get(node), channel), 0);
+            return signals.getOrDefault(List.of(groups.get(node), channel), NO_SIGNAL);
         }
 
         void step() {
@@ -242,7 +255,7 @@ class SignalEngineModelTest {
                 int[] inputs = new int[device.specs.length];
                 for (int i = 0; i < inputs.length; i++) {
                     if (device.specs[i].direction() == PortSpec.Direction.INPUT) {
-                        inputs[i] = signals.getOrDefault(key(device, i), 0);
+                        inputs[i] = signals.getOrDefault(key(device, i), NO_SIGNAL);
                     }
                 }
                 device.next = new int[inputs.length];

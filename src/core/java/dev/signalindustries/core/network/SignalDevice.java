@@ -12,6 +12,8 @@ public final class SignalDevice {
     final List<Port> ports;
     final DeviceLogic.Ports access = new Access();
     boolean removed;
+    /** It has thrown an exception and does not run any more. */
+    boolean failed;
 
     SignalDevice(SignalEngine engine, long region, DeviceLogic logic, List<PortSpec> specs) {
         this.engine = engine;
@@ -27,12 +29,23 @@ public final class SignalDevice {
     private final class Access implements DeviceLogic.Ports {
         @Override
         public AnalogSignal read(int inputPort) {
-            return require(inputPort, Direction.INPUT).value;
+            AnalogSignal value = require(inputPort, Direction.INPUT).value;
+            return value == null ? AnalogSignal.ZERO : value;
+        }
+
+        @Override
+        public boolean hasSignal(int inputPort) {
+            return require(inputPort, Direction.INPUT).value != null;
         }
 
         @Override
         public void write(int outputPort, AnalogSignal value) {
-            require(outputPort, Direction.OUTPUT).staged = Objects.requireNonNull(value);
+            require(outputPort, Direction.OUTPUT).write(Objects.requireNonNull(value));
+        }
+
+        @Override
+        public void stop(int outputPort) {
+            require(outputPort, Direction.OUTPUT).stop();
         }
 
         private Port require(int index, Direction direction) {

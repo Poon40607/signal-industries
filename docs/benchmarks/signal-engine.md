@@ -300,6 +300,56 @@ most names, filter       1382    447        1000      6       708.9       123.0 
 
 </details>
 
+## Lost signals and saving
+
+M008 made "no signal" different from the value 0, lets machines wait before a signal counts as lost, and saves the
+values of programs. Measured on 2026-12-31 on the machine described above. Other programs were running, but the
+engine of M007 (commit `a722786`) and the new one took turns, with 5 JVMs each and the same benchmark code.
+
+| Operation, 10,000 cables | Median before | Median now |
+|---|---|---|
+| no change | 41.0 µs | 42.1 µs |
+| split into 4 | 196 µs | 201 µs |
+| repair | 181 µs | 186 µs |
+| cut a cable loop | 150 µs | 153 µs |
+| unload a chunk | 215 µs | 223 µs |
+| load a chunk | 289 µs | 296 µs |
+| load the whole factory | 10.3 ms | 10.2 ms |
+
+The number of ticks and the memory did not change. A step became 2 to 4% slower.
+
+An earlier comparison on a busy machine showed twice the time for loading the whole factory. A longer measurement, 4 JVMs for
+each engine with more than 400 samples each, gave 9.7 to 11.1 ms before and 9.7 to 10.1 ms now, so that result was wrong.
+
+`gradlew programBenchmark` also measures the new work, for 1,000 devices. The first and the second round:
+
+| Work | Median | p99 |
+|---|---|---|
+| Machines that have just lost their signal, per step | 92 and 108 µs | 0.2 and 2.4 ms |
+| Finding out which programs have changed, before the world is saved. Typical programs | 0.7 and 0.8 ms | 1.8 and 2.2 ms |
+| The same, with as many PIDs as a program can have | 4.6 and 5.4 ms | 13 and 16 ms |
+
+- Waiting lasts 20 steps after a cut cable, or up to 100 steps after loading. After that, a machine costs nothing again.
+- Minecraft saves the world every 5 minutes, and only then all programs are compared. Even 1,000 of the largest ones
+  take about a tenth of a tick. Writing them to disk comes on top. That was not measured.
+- The programs of the table above take the same time as before, within the usual differences between two runs. The typical
+  program now gets a signal of 0 on both inputs, because it would pause without one.
+
+<details>
+<summary>Complete output</summary>
+
+```
+other work                          devices  samples   median us      p99 us
+machines waiting for a lost signal     1000     3555        91.7       201.2
+saving, typical                        1000      631       674.6      1784.5
+saving, most names, pid                1000       89      4561.4     13329.5
+machines waiting for a lost signal     1000     2106       107.5      2381.5
+saving, typical                        1000      386       809.5      2159.6
+saving, most names, pid                1000       73      5385.7     16282.9
+```
+
+</details>
+
 ## What the results mean
 
 - With 10,000 cables, breaking the center takes 3.6 times less time than before, and the signals no

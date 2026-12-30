@@ -25,6 +25,9 @@ public final class PlantSearch {
 
         /** Whether the search should list this block. Cables are not devices. */
         boolean isDevice(long block);
+
+        /** False if nobody can know what is at this place. The search cannot continue behind it. */
+        boolean isLoaded(long block);
     }
 
     private final Plant plant;
@@ -33,6 +36,7 @@ public final class PlantSearch {
     private final Deque<Long> frontier = new ArrayDeque<>();
     private final List<Long> devices = new ArrayList<>();
     private boolean incomplete;
+    private boolean reachesUnloaded;
 
     public PlantSearch(Plant plant, long start, int maxDevices) {
         this.plant = plant;
@@ -56,6 +60,10 @@ public final class PlantSearch {
         while (visited < maxBlocks && !frontier.isEmpty()) {
             long block = frontier.remove();
             visited++;
+            if (!plant.isLoaded(block)) {
+                reachesUnloaded = true;
+                continue;
+            }
             if (plant.isDevice(block)) {
                 if (devices.size() == maxDevices) {
                     cancel();
@@ -86,5 +94,10 @@ public final class PlantSearch {
     /** Whether there can be more devices, for example because of the limit. */
     public boolean isIncomplete() {
         return incomplete;
+    }
+
+    /** Whether the plant goes on where nothing is loaded. More devices can be connected through that place. */
+    public boolean reachesUnloaded() {
+        return reachesUnloaded;
     }
 }

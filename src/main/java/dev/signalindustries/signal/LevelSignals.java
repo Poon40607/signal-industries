@@ -3,14 +3,18 @@ package dev.signalindustries.signal;
 import dev.signalindustries.core.network.SignalEngine;
 import dev.signalindustries.core.network.SignalNode;
 import dev.signalindustries.core.scada.PlantSearch;
+import dev.signalindustries.core.signal.AnalogSignal;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.function.LongConsumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
 import net.minecraft.core.BlockPos;
@@ -38,6 +42,9 @@ public final class LevelSignals {
     /** Blocks, for the searches of all terminals together. About 1 ms; see docs/benchmarks/scada-terminal.md. */
     private static final int MAX_SEARCHED_BLOCKS_PER_TICK = 2_000;
 
+    /** Two seconds. Sensors measure four times as often. */
+    static final int TIMEOUT_TICKS = 40;
+
     private static final Direction[] SIDES = Direction.values();
 
     private static final Map<ServerLevel, LevelSignals> INSTANCES = new IdentityHashMap<>();
@@ -47,6 +54,9 @@ public final class LevelSignals {
     /** Chunk position to block position to part. */
     private final Long2ObjectMap<Long2ObjectMap<SignalPart>> chunks = new Long2ObjectOpenHashMap<>();
     private final SavedDeviceSettings settings;
+
+    private final Set<TimedPart> timedParts = new ReferenceOpenHashSet<>();
+    private int ticksUntilTimeout = TIMEOUT_TICKS;
 
     private final Queue<PlantSearch> searches = new ArrayDeque<>();
     private int changes;
@@ -62,9 +72,10 @@ public final class LevelSignals {
             // The level itself may be gone already while the server stops.
             LevelSignals signals = INSTANCES.get(level);
             if (signals != null) {
-                signals.unload(chunk.getPos());
+                signals.unload(chunk);
             }
         });
+        ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> INSTANCES.values().forEach(LevelSignals::beforeSaving));
         ServerWorldEvents.UNLOAD.register((server, level) -> INSTANCES.remove(level));
         ServerTickEvents.END_WORLD_TICK.register(level -> {
             // Respect "/tick freeze".
@@ -93,6 +104,10 @@ public final class LevelSignals {
     }
 
     private void tick() {
+        if (--ticksUntilTimeout == 0) {
+            ticksUntilTimeout = TIMEOUT_TICKS;
+            timedParts.forEach(TimedPart::checkTimeout);
+        }
         engine.tick(MAX_WORK_PER_TICK);
         int remaining = MAX_SEARCHED_BLOCKS_PER_TICK;
         while (remaining > 0 && !searches.isEmpty()) {
@@ -115,11 +130,17 @@ public final class LevelSignals {
             public boolean isDevice(long block) {
                 return part(block) instanceof ObservedPart;
             }
+
+            @Override
+            public boolean isLoaded(long block) {
+                return LevelSignals.this.isLoaded(block);
+            }
         }, start.asLong(), maxDevices);
         searches.add(search);
         return search;
     }
 
+    /** Also reports the place of a neighbour that is not loaded. */
     private void forEachNeighbour(long pos, LongConsumer result) {
         SignalPart part = part(pos);
         if (part == null) {
@@ -129,11 +150,19 @@ public final class LevelSignals {
             long neighbourPos = BlockPos.offset(pos, side);
             if (part.node(side) != null) {
                 SignalPart neighbour = part(neighbourPos);
-                if (neighbour != null && neighbour.node(side.getOpposite()) != null) {
+                // The chunk of this block is loaded, so only its neighbours have to be checked.
+                if (neighbour == null ? chunk(neighbourPos) != chunk(pos) && !isLoaded(neighbourPos) : neighbour.node(side.getOpposite()) != null) {
                     result.accept(neighbourPos);
                 }
             }
         }
+    }
+
+    /** Whether {@link #part} knows what is at this position. Does not load anything. */
+    public boolean isLoaded(long pos) {
+        // Parts stay for a while in chunks that Minecraft does not give to anyone any more.
+        return part(pos) != null || level.getChunkSource().getChunkNow(
+            SectionPos.blockToSectionCoord(BlockPos.getX(pos)), SectionPos.blockToSectionCoord(BlockPos.getZ(pos))) != null;
     }
 
     /** Another number than before means that signal blocks were added or removed. */
@@ -162,7 +191,40 @@ public final class LevelSignals {
 
     private void applySettings(long pos, SignalPart part) {
         if (part instanceof DevicePart device) {
-            device.setManualSignal(settings.get(pos).manualSignal());
+            device.apply(settings.get(pos));
+        }
+    }
+
+    /** The signal that a device had when it was saved. Null if it is not known, or if the device does not need it. */
+    @Nullable
+    public AnalogSignal lastSignal(BlockPos pos) {
+        return settings.lastSignal(pos.asLong());
+    }
+
+    private void saveLastSignal(long pos, SignalPart part) {
+        if (part instanceof DevicePart device) {
+            settings.setLastSignal(pos, device.signalToSave());
+        }
+    }
+
+    private void beforeSaving() {
+        chunks.forEach((pos, parts) -> {
+            parts.forEach(this::saveLastSignal);
+            // Null for a chunk that is only kept in memory. It is saved when it is unloaded.
+            LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(pos), ChunkPos.getZ(pos));
+            if (chunk != null) {
+                markChanges(chunk, parts);
+            }
+        });
+    }
+
+    /** Minecraft saves only chunks that are marked as changed, and does not know what the engine has done. */
+    private static void markChanges(LevelChunk chunk, Long2ObjectMap<SignalPart> parts) {
+        for (SignalPart part : parts.values()) {
+            // Every part has to be asked, or it would report the same changes again before the next save.
+            if (part.takeChanges()) {
+                chunk.setUnsaved(true);
+            }
         }
     }
 
@@ -202,6 +264,9 @@ public final class LevelSignals {
         SignalPart part = ((SignalBlock) state.getBlock()).createPart(engine, level, pos.immutable(), state);
         changes++;
         chunks.computeIfAbsent(ChunkPos.asLong(pos), key -> new Long2ObjectOpenHashMap<>()).put(pos.asLong(), part);
+        if (part instanceof TimedPart timed) {
+            timedParts.add(timed);
+        }
         applySettings(pos.asLong(), part);
         for (Direction side : SIDES) {
             SignalPart neighbour = part(pos.relative(side));
@@ -224,10 +289,17 @@ public final class LevelSignals {
         SignalPart part = parts == null ? null : parts.remove(pos.asLong());
         if (part != null) {
             changes++;
-            part.remove();
+            removePart(part);
             if (parts.isEmpty()) {
                 chunks.remove(chunk);
             }
+        }
+    }
+
+    private void removePart(SignalPart part) {
+        part.remove();
+        if (part instanceof TimedPart timed) {
+            timedParts.remove(timed);
         }
     }
 
@@ -255,11 +327,14 @@ public final class LevelSignals {
         settings.removeInChunk(chunk.getPos().toLong(), pos -> !(part(pos) instanceof ObservedPart));
     }
 
-    private void unload(ChunkPos chunk) {
-        Long2ObjectMap<SignalPart> parts = chunks.remove(chunk.toLong());
+    /** Minecraft saves the chunk after this, and only if it is marked as changed. */
+    private void unload(LevelChunk chunk) {
+        Long2ObjectMap<SignalPart> parts = chunks.remove(chunk.getPos().toLong());
         if (parts != null) {
             changes++;
-            parts.values().forEach(SignalPart::remove);
+            parts.forEach(this::saveLastSignal);
+            markChanges(chunk, parts);
+            parts.values().forEach(this::removePart);
         }
     }
 

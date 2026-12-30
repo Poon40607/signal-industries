@@ -8,6 +8,9 @@
     },
     "status=stopped": {
       "model": "signal_industries:block/programmable_controller_stopped"
+    },
+    "status=waiting": {
+      "model": "signal_industries:block/programmable_controller_waiting"
     }
   }
 }

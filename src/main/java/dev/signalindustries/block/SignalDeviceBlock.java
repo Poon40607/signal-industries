@@ -62,6 +62,8 @@ public abstract class SignalDeviceBlock extends Block implements SignalBlock {
             Component message = use(state, serverLevel, pos, player);
             if (LevelSignals.of(serverLevel).part(pos) instanceof DevicePart device && device.isManual()) {
                 message = Component.translatable("message.signal_industries.manual", device.signal().value(), message);
+            } else if (LevelSignals.of(serverLevel).part(pos) instanceof DevicePart device && device.hasLostSignal()) {
+                message = Component.translatable("message.signal_industries.no_signal", message);
             }
             player.displayClientMessage(message, true);
         }
@@ -70,6 +72,11 @@ public abstract class SignalDeviceBlock extends Block implements SignalBlock {
 
     /** Handles a click and returns the message to show to the player. */
     protected abstract Component use(BlockState state, ServerLevel level, BlockPos pos, Player player);
+
+    /** Whether this is a machine that receives a signal, so that it can lose it. Works on clients too. */
+    public boolean isReceiver() {
+        return false;
+    }
 
     /** What a signal of this device stands for, such as a temperature. Works on clients too. */
     public Component meaning(AnalogSignal signal) {

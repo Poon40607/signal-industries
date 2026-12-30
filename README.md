@@ -129,8 +129,8 @@ end
 ```
 
 The editor marks the first mistake while you type and shows the current signals next to the program. The
-lamp on the block is off without a program, green while one runs, and red after a fault. A broken
-controller keeps its program in the item. The [language guide](docs/plc-language.md) explains everything
+lamp on the block is off without a program, green while one runs, yellow while it waits for a missing signal, and red
+after a fault. A broken controller keeps its program in the item. The [language guide](docs/plc-language.md) explains everything
 else, with more examples.
 
 Two statements hold the tank at one exact level instead, even while water is taken out of it:
@@ -155,6 +155,10 @@ The guide also explains [how to find the numbers](docs/plc-language.md#find-the-
 3. Select a tank, give it a name, enter `6000` under "Alarm below", switch on "On dashboard", and save.
 4. Select a pump, enter `0` under "Manual signal", and choose "Set". The pump stops, although the program
    still wants it to run. "Automatic" gives the control back to the program.
+
+Now break the cable of the tank. After a second the controller pauses and the pump switches off, and the terminal
+reports both. Place the cable again, and everything goes on where it was. What a machine does without a
+signal can be set for each one.
 
 The dashboard shows up to 6 devices with graphs of the last two minutes. The front of the terminal turns red
 while there is an alarm. The [guide](docs/scada-terminal.md) explains the rest.

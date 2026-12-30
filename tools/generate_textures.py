@@ -184,6 +184,7 @@ def main():
         "programmable_controller_side_empty": controller_side(GRAPHITE, LED_OFF, LED_OFF),
         "programmable_controller_side_running": controller_side(GRAPHITE, GREEN, GREEN),
         "programmable_controller_side_stopped": controller_side(GRAPHITE, RED, RED),
+        "programmable_controller_side_waiting": controller_side(GRAPHITE, AMBER, AMBER),
         "scada_terminal_front": terminal_front(GRAPHITE, alarm=False),
         "scada_terminal_front_alarm": terminal_front(GRAPHITE, alarm=True),
         "scada_terminal_side": terminal_side(GRAPHITE),

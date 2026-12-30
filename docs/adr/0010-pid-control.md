@@ -65,8 +65,8 @@ All older programs keep their meaning, and the version of the saved data stays 1
 ## Consequences
 
 - The block, the screen, the packet and the saved data did not change.
-- The integral and the filter are lost when the chunk is loaded again, like all variables, until M008.
-  The tank then has to find its level again.
+- The integral and the filter are lost when the chunk is loaded again, like all variables. Since M008 they are
+  saved, see [ADR 13](0013-saved-programs.md).
 - A machine that works in only one direction cannot correct what the integral did too much. If nothing
   takes water from a tank, `gain` alone is the better choice. The guide says so.
 - There is no automatic tuning, and no switch between manual and automatic control. Manual overrides

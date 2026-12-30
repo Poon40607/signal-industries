@@ -34,12 +34,22 @@ public sealed class SignalNode permits Port {
     }
 
     /**
-     * The value this node's network carried in the most recent step. Consistent across nodes
-     * unless {@link SignalEngine#tick} last returned false.
+     * The value this node's network carried in the most recent step, or 0 if there was no signal.
+     * Consistent across nodes unless {@link SignalEngine#tick} last returned false.
      */
     public final AnalogSignal signal(int channel) {
+        AnalogSignal signal = signalOrNull(channel);
+        return signal == null ? AnalogSignal.ZERO : signal;
+    }
+
+    /** Whether any output drove this channel in the most recent step, even if it was with 0. */
+    public final boolean hasSignal(int channel) {
+        return signalOrNull(channel) != null;
+    }
+
+    private AnalogSignal signalOrNull(int channel) {
         Objects.checkIndex(channel, SignalEngine.CHANNELS);
         SignalNetwork network = network();
-        return network == null ? AnalogSignal.ZERO : network.signal(channel);
+        return network == null ? null : network.signal(channel);
     }
 }

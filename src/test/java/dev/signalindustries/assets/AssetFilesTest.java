@@ -8,9 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.signalindustries.block.ControllerBlock;
 import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramError;
 import dev.signalindustries.core.plc.ProgramException;
+import dev.signalindustries.core.scada.Alarm;
+import dev.signalindustries.core.scada.Status;
+import dev.signalindustries.core.signal.LossReaction;
+import dev.signalindustries.menu.ControllerMenu;
+import dev.signalindustries.menu.TerminalMenu;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URISyntaxException;
@@ -94,6 +100,28 @@ class AssetFilesTest {
     @EnumSource(ProgramError.Kind.class)
     void everyProgramErrorHasAText(ProgramError.Kind kind) throws IOException {
         assertTrue(readJson("lang/en_us.json").has("program_error.signal_industries." + kind.name().toLowerCase(Locale.ROOT)));
+    }
+
+    static Stream<String> namesInTheScreens() {
+        return Stream.of(
+            names("controller.status.", ControllerBlock.Status.values()),
+            names("controller.refused.", ControllerMenu.Reply.INVALID, ControllerMenu.Reply.OUTDATED, ControllerMenu.Reply.TOO_FAST),
+            names("terminal.status.", Status.values()),
+            names("terminal.alarm.", Alarm.LOW, Alarm.HIGH, Alarm.STOPPED, Alarm.NO_SIGNAL, Alarm.NOT_CONNECTED, Alarm.FAILED),
+            names("terminal.without_signal.", LossReaction.values()),
+            names("terminal.refused.", TerminalMenu.Reply.INVALID, TerminalMenu.Reply.NOT_CONNECTED,
+                TerminalMenu.Reply.CONNECTED, TerminalMenu.Reply.DASHBOARD_FULL, TerminalMenu.Reply.TOO_FAST)
+        ).flatMap(names -> names);
+    }
+
+    private static Stream<String> names(String prefix, Enum<?>... values) {
+        return Stream.of(values).map(value -> prefix + value.name().toLowerCase(Locale.ROOT));
+    }
+
+    @ParameterizedTest
+    @MethodSource("namesInTheScreens")
+    void everyNameInTheScreensHasAText(String key) throws IOException {
+        assertTrue(readJson("lang/en_us.json").has("screen.signal_industries." + key));
     }
 
     /** The first line of the text explains the example. */

@@ -64,4 +64,5 @@ again, which avoids a drop to 0.
   contents, for example from commands, are corrected when loading.
 - Water in a tank is lost when the tank is broken.
 - The height of a place does not change its temperature. Minecraft keeps that calculation private.
-- A sensor reading of 0 cannot be told apart from a missing sensor. That belongs to M008.
+- A sensor reading of 0 cannot be told apart from a missing sensor. Since M008 it can,
+  see [ADR 12](0012-lost-signals.md).

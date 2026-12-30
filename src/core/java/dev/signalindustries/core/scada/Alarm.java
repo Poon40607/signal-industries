@@ -8,5 +8,11 @@ public enum Alarm {
     /** The signal is above its upper limit. */
     HIGH,
     /** The program of a controller does not run, because of a mistake or a fault. */
-    STOPPED
+    STOPPED,
+    /** A machine or a program has lost its signal. */
+    NO_SIGNAL,
+    /** A device that has a name or is on a dashboard is gone, or its cable is cut. */
+    NOT_CONNECTED,
+    /** See {@link Status#FAILED}. */
+    FAILED
 }

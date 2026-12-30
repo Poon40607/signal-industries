@@ -1,12 +1,19 @@
 package dev.signalindustries.benchmark;
 
+import dev.signalindustries.core.network.PortSpec;
+import dev.signalindustries.core.network.SignalDevice;
 import dev.signalindustries.core.network.SignalEngine;
 import dev.signalindustries.core.network.SignalNode;
 import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramDevice;
 import dev.signalindustries.core.plc.ProgramException;
+import dev.signalindustries.core.plc.ProgramRun;
+import dev.signalindustries.core.plc.ProgramState;
+import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.core.signal.ReceivedSignal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +52,84 @@ public final class ProgramBenchmark {
             }
             System.out.println();
         }
+        System.out.printf("%-34s %8s %8s %11s %11s%n", "other work", "devices", "samples", "median us", "p99 us");
+        for (int round = 0; round < 2; round++) {
+            measureWaiting(1000);
+            for (String program : List.of("typical", "most names, pid")) {
+                measureSaving(program, programs().get(program), 1000);
+            }
+        }
+    }
+
+    /** Machines that have just lost their signal check in every step whether it has been away for long enough. */
+    private static void measureWaiting(int machines) {
+        SignalEngine engine = new SignalEngine();
+        List<SignalNode> cables = new ArrayList<>();
+        for (int i = 0; i < machines; i++) {
+            SignalNode cable = engine.addCable(i / 64);
+            cables.add(cable);
+            SignalDevice[] machine = new SignalDevice[1];
+            ReceivedSignal received = new ReceivedSignal();
+            machine[0] = engine.addDevice(i / 64, ports -> {
+                if (received.update(ports.hasSignal(0) ? ports.read(0) : null)) {
+                    engine.wake(machine[0]);
+                }
+            }, Collections.nCopies(SIDES, PortSpec.input(0)).toArray(PortSpec[]::new));
+            engine.connect(machine[0].port(0), cable);
+        }
+        List<Long> samples = new ArrayList<>();
+        long start = System.nanoTime();
+        while (System.nanoTime() - start < NANOS) {
+            List<SignalDevice> sources = new ArrayList<>();
+            for (int i = 0; i < machines; i++) {
+                SignalDevice source = engine.addDevice(i / 64, ports -> ports.write(0, AnalogSignal.FULL), PortSpec.output(0));
+                engine.connect(source.port(0), cables.get(i));
+                sources.add(source);
+            }
+            step(engine, new ArrayList<>());
+            step(engine, new ArrayList<>());
+            sources.forEach(engine::removeDevice);
+            step(engine, new ArrayList<>());
+            for (int step = 0; step < ReceivedSignal.TIMEOUT - 2; step++) {
+                List<long[]> ticks = new ArrayList<>();
+                step(engine, ticks);
+                samples.add(Arrays.stream(ticks.getFirst()).sum());
+            }
+        }
+        print("machines waiting for a lost signal", machines, samples);
+    }
+
+    /** What the game does for every controller before it saves the world. */
+    private static void measureSaving(String name, String source, int controllers) throws ProgramException {
+        List<ProgramRun> runs = new ArrayList<>();
+        List<ProgramState> saved = new ArrayList<>();
+        for (int i = 0; i < controllers; i++) {
+            runs.add(Program.compile(source).start());
+            saved.add(runs.get(i).state());
+        }
+        List<Long> samples = new ArrayList<>();
+        long start = System.nanoTime();
+        while (System.nanoTime() - start < NANOS) {
+            runs.forEach(run -> run.scan(input -> AnalogSignal.FULL));
+            long before = System.nanoTime();
+            int changed = 0;
+            for (int i = 0; i < controllers; i++) {
+                ProgramState state = runs.get(i).state();
+                changed += state.equals(saved.get(i)) ? 0 : 1;
+                saved.set(i, state);
+            }
+            samples.add(System.nanoTime() - before);
+            if (changed != controllers) {
+                throw new IllegalStateException(name + " has not changed its values");
+            }
+        }
+        print("saving, " + name, controllers, samples);
+    }
+
+    private static void print(String name, int devices, List<Long> samples) {
+        long[] nanos = samples.stream().skip(samples.size() / 2).mapToLong(Long::longValue).sorted().toArray();
+        System.out.printf(Locale.ROOT, "%-34s %8d %8d %11.1f %11.1f%n", name, devices, nanos.length,
+            nanos[nanos.length / 2] / 1e3, nanos[(int) (nanos.length * 0.99)] / 1e3);
     }
 
     private static Map<String, String> programs() {
@@ -102,9 +187,14 @@ public final class ProgramBenchmark {
             for (int side = 0; side < SIDES; side++) {
                 cables.add(engine.addCable(i / 64));
             }
-            devices.add(new ProgramDevice(engine, i / 64, cables, program, () -> { }));
+            devices.add(new ProgramDevice(engine, i / 64, cables, program.start(), () -> { }, error -> { throw error; }));
+            // Without a signal on every input, the program would wait.
+            for (Program.Connection input : program.inputs()) {
+                SignalDevice sender = engine.addDevice(i / 64, ports -> ports.write(0, AnalogSignal.ZERO), PortSpec.output(input.channel()));
+                engine.connect(sender.port(0), cables.getFirst());
+            }
         }
-        for (int step = 0; step < ProgramDevice.START_DELAY + 2; step++) {
+        for (int step = 0; step < 3; step++) {
             step(engine, new ArrayList<>());
         }
         run(engine);

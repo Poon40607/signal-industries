@@ -95,4 +95,5 @@ together. In addition:
 - The history is sent completely when an alarm starts or ends, about 8 kB with 100 long entries.
 - The id `scada_terminal`, its property `alarm`, the packets, the order of the values in `Alarm` and `Status`, and the file
   with the settings are now part of saved worlds or of the network protocol.
-- There are no alarms for missing devices and no safe shutdown yet. Both belong to M008.
+- There are no alarms for missing devices and no safe shutdown yet. Both came with M008, see
+  [ADR 12](0012-lost-signals.md). It also replaced the rule for alarms of devices that are not loaded.

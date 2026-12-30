@@ -1,12 +1,13 @@
 package dev.signalindustries.gametest;
 
 import static dev.signalindustries.gametest.TestWorld.assertLoaded;
+import static dev.signalindustries.gametest.TestWorld.assertNoSignal;
 import static dev.signalindustries.gametest.TestWorld.assertTicking;
 import static dev.signalindustries.gametest.TestWorld.device;
 import static dev.signalindustries.gametest.TestWorld.remoteChunk;
 
-import dev.signalindustries.block.ControllerBlock;
 import dev.signalindustries.block.ControllerBlock.Status;
+import dev.signalindustries.block.ControllerBlock;
 import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.block.FluidTankBlockEntity;
 import dev.signalindustries.block.LevelDeviceBlock;
@@ -15,8 +16,10 @@ import dev.signalindustries.block.WaterPumpBlock;
 import dev.signalindustries.core.plc.Channels;
 import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramError;
-import dev.signalindustries.menu.ControllerMenu;
+import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.core.signal.ReceivedSignal;
 import dev.signalindustries.menu.ControllerMenu.Reply;
+import dev.signalindustries.menu.ControllerMenu;
 import dev.signalindustries.network.ApplyProgramPayload;
 import dev.signalindustries.network.ModNetworking;
 import dev.signalindustries.registry.ModBlocks;
@@ -27,15 +30,20 @@ import io.netty.handler.codec.DecoderException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -45,6 +53,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -63,8 +72,9 @@ public final class ControllerGameTest implements FabricGameTest {
     private static final BlockPos SUPPLY = new BlockPos(2, 2, 3);
     private static final BlockPos PUMP = SUPPLY.east();
     private static final BlockPos TANK = PUMP.east();
-    /** Includes the time that a program waits before its first scan. */
-    private static final int SETTLE_TICKS = 16;
+    private static final int SETTLE_TICKS = 6;
+    /** From a cut cable to the lamp. */
+    private static final int LOSS_TICKS = ReceivedSignal.TIMEOUT + SETTLE_TICKS;
 
     private static final String INVERT = "input a = white\noutput b = blue\nb = 65535 - a";
     private static final String DIVIDE = "input a = white\noutput b = blue\nb = 131070000 / a";
@@ -129,7 +139,7 @@ public final class ControllerGameTest implements FabricGameTest {
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
                 assertSignal(helper, EAST, DyeColor.BLUE, 9 * 4369 + 1);
-                assertSignal(helper, EAST, DyeColor.WHITE, 0);
+                assertNoSignal(helper, EAST, DyeColor.WHITE);
                 assertSignal(helper, WEST, DyeColor.WHITE, 3 * 4369);
             })
             .thenExecute(() -> helper.destroyBlock(CONTROLLER.above()))
@@ -141,6 +151,7 @@ public final class ControllerGameTest implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void theLampShowsTheState(GameTestHelper helper) {
         helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
+        helper.setBlock(WEST, ModBlocks.SIGNAL_TEST_BLOCK);
         place(helper, CONTROLLER, "");
         ControllerMenu menu = new ControllerMenu(1, controller(helper));
         helper.startSequence()
@@ -156,7 +167,7 @@ public final class ControllerGameTest implements FabricGameTest {
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
                 assertStatus(helper, menu, Status.STOPPED);
-                assertSignal(helper, EAST, DyeColor.BLUE, 0);
+                assertNoSignal(helper, EAST, DyeColor.BLUE);
                 helper.assertValueEqual(controller(helper).source(), WRONG, "kept text");
                 helper.assertTrue(menu.fault().isEmpty(), "a mistake in the text is not a fault");
             })
@@ -181,23 +192,99 @@ public final class ControllerGameTest implements FabricGameTest {
                 helper.assertValueEqual(menu.signal(DyeColor.BLUE.getId()), 30_000, "output in the menu");
                 helper.assertValueEqual(menu.signal(DyeColor.RED.getId()), 0, "unused channel in the menu");
             })
-            .thenExecute(() -> helper.destroyBlock(WEST))
+            .thenExecute(() -> helper.setBlock(WEST, ModBlocks.SIGNAL_TEST_BLOCK))
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
                 assertStatus(helper, menu, Status.STOPPED);
-                assertSignal(helper, EAST, DyeColor.BLUE, 0);
+                assertNoSignal(helper, EAST, DyeColor.BLUE);
+                helper.assertFalse(menu.hasSignal(DyeColor.BLUE.getId()), "the menu shows an output");
                 helper.assertValueEqual(menu.fault(),
                     Optional.of(new ProgramError(ProgramError.Kind.DIVISION_BY_ZERO, 3, 15, List.of())), "fault");
             })
             .thenExecute(() -> helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 1, DyeColor.WHITE)))
             .thenIdle(SETTLE_TICKS)
-            .thenExecute(() -> assertStatus(helper, menu, Status.STOPPED))
+            .thenExecute(() -> {
+                assertStatus(helper, menu, Status.STOPPED);
+                // The division would work now, so only the saved fault keeps the program stopped.
+                assertLoadsAs(helper, controller(helper).saveWithFullMetadata(helper.getLevel().registryAccess()), DIVIDE, Status.STOPPED);
+            })
             .thenExecute(() -> controller(helper).setSource(DIVIDE))
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
                 assertStatus(helper, menu, Status.RUNNING);
                 assertSignal(helper, EAST, DyeColor.BLUE, 30_000);
             })
+            .thenSucceed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void aProgramPausesWithoutItsInput(GameTestHelper helper) {
+        helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 2, DyeColor.WHITE));
+        helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
+        place(helper, CONTROLLER, "input a = white\ninput extra = red\noutput b = blue\nvar n = 0\nn = n + 1\n"
+            + "if missing extra then b = n else b = 0 end");
+        ControllerMenu menu = new ControllerMenu(1, controller(helper));
+        int[] before = new int[1];
+        helper.startSequence()
+            // Nobody sends on red, but the program can do without it.
+            .thenIdle(LOSS_TICKS)
+            .thenExecute(() -> {
+                assertStatus(helper, menu, Status.RUNNING);
+                helper.assertTrue(signal(helper, EAST, DyeColor.BLUE) > 0, "the program does not see that the input is missing");
+                helper.assertTrue(menu.hasSignal(DyeColor.WHITE.getId()), "white has no signal in the menu");
+                helper.assertFalse(menu.hasSignal(DyeColor.RED.getId()), "red has a signal in the menu");
+            })
+            .thenExecute(() -> helper.destroyBlock(WEST))
+            .thenIdle(LOSS_TICKS)
+            .thenExecute(() -> {
+                assertStatus(helper, menu, Status.WAITING);
+                assertNoSignal(helper, EAST, DyeColor.BLUE);
+                helper.assertFalse(menu.hasSignal(DyeColor.WHITE.getId()), "white has a signal in the menu");
+                helper.assertFalse(menu.hasSignal(DyeColor.BLUE.getId()), "blue has a signal in the menu");
+                helper.assertValueEqual(menu.signal(DyeColor.WHITE.getId()), 2 * 4369, "last input in the menu");
+                before[0] = controller(helper).run().output(0).value();
+            })
+            .thenIdle(20)
+            .thenExecute(() -> helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 2, DyeColor.WHITE)))
+            .thenIdle(SETTLE_TICKS)
+            .thenExecute(() -> {
+                assertStatus(helper, menu, Status.RUNNING);
+                int now = signal(helper, EAST, DyeColor.BLUE);
+                helper.assertTrue(now > before[0] && now <= before[0] + SETTLE_TICKS,
+                    "the program did not stand still: " + before[0] + " became " + now);
+            })
+            .thenSucceed();
+    }
+
+    /** Each one needs a signal of the other one, so none of them may wait until the other one runs. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
+    public void controllersThatNeedEachOtherRecover(GameTestHelper helper) {
+        BlockPos other = EAST.east();
+        helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 2, DyeColor.WHITE));
+        helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
+        place(helper, CONTROLLER, "input a = white\ninput back = red\noutput b = blue\nb = a + back * 0");
+        place(helper, other, "input b = blue\noutput back = red\nback = b");
+        Runnable bothRun = () -> {
+            helper.assertBlockProperty(CONTROLLER, ControllerBlock.STATUS, Status.RUNNING);
+            helper.assertBlockProperty(other, ControllerBlock.STATUS, Status.RUNNING);
+            assertSignal(helper, EAST, DyeColor.RED, 2 * 4369);
+        };
+        helper.startSequence()
+            .thenIdle(LOSS_TICKS)
+            .thenExecute(bothRun)
+            .thenExecute(() -> helper.destroyBlock(WEST))
+            .thenIdle(2 * LOSS_TICKS)
+            .thenExecute(() -> {
+                helper.assertBlockProperty(CONTROLLER, ControllerBlock.STATUS, Status.WAITING);
+                helper.assertBlockProperty(other, ControllerBlock.STATUS, Status.WAITING);
+                assertNoSignal(helper, EAST, DyeColor.BLUE);
+                assertNoSignal(helper, EAST, DyeColor.RED);
+            })
+            .thenIdle(40)
+            .thenExecute(() -> helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 2, DyeColor.WHITE)))
+            .thenIdle(2 * SETTLE_TICKS)
+            .thenExecute(bothRun)
+            .thenExecuteFor(2 * LOSS_TICKS, bothRun)
             .thenSucceed();
     }
 
@@ -223,7 +310,14 @@ public final class ControllerGameTest implements FabricGameTest {
     public void theItemKeepsTheProgram(GameTestHelper helper) {
         helper.setBlock(CONTROLLER.below(), Blocks.STONE);
         helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
+        helper.setBlock(WEST, ModBlocks.SIGNAL_TEST_BLOCK);
         place(helper, CONTROLLER, INVERT);
+        // What a creative player gets with Ctrl and the middle mouse button.
+        ItemStack copy = new ItemStack(ModBlocks.PROGRAMMABLE_CONTROLLER);
+        controller(helper).saveToItem(copy, helper.getLevel().registryAccess());
+        helper.assertValueEqual(copy.get(ModComponents.PROGRAM), INVERT, "program in the copy");
+        helper.assertFalse(copy.getOrDefault(DataComponents.BLOCK_ENTITY_DATA, CustomData.EMPTY).contains("state"),
+            "the copy has the values of this controller");
         ItemStack item = breakController(helper);
         helper.assertValueEqual(item.get(ModComponents.PROGRAM), INVERT, "program in the item");
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -253,8 +347,26 @@ public final class ControllerGameTest implements FabricGameTest {
         HolderLookup.Provider registries = helper.getLevel().registryAccess();
         CompoundTag saved = controller(helper).saveWithFullMetadata(registries);
         helper.assertValueEqual(saved.getString("id"), "signal_industries:programmable_controller", "saved id");
-        helper.assertValueEqual(saved.getInt("version"), 1, "data version");
+        helper.assertValueEqual(saved.getInt("version"), 2, "data version");
         helper.assertValueEqual(saved.getString("program"), INVERT, "saved program");
+        helper.assertValueEqual(saved.getCompound("state").getAllKeys(),
+            Set.of("numbers", "switches", "timers", "counters", "pids", "lost_inputs"), "saved values");
+        assertLoadsAs(helper, saved, INVERT, Status.RUNNING);
+        saved.getCompound("state").put("lost_inputs", listOf("a", "x"));
+        assertLoadsAs(helper, saved, INVERT, Status.WAITING);
+        CompoundTag fault = new CompoundTag();
+        fault.putString("kind", "DIVISION_BY_ZERO");
+        fault.putInt("line", 3);
+        fault.putInt("column", 5);
+        saved.getCompound("state").put("fault", fault);
+        assertLoadsAs(helper, saved, INVERT, Status.STOPPED);
+        saved.getCompound("state").putString("fault", "?");
+        saved.getCompound("state").putString("numbers", "?");
+        saved.getCompound("state").putInt("lost_inputs", 5);
+        assertLoadsAs(helper, saved, INVERT, Status.RUNNING);
+        // As version 1 has saved it.
+        saved.remove("state");
+        saved.putInt("version", 1);
         assertLoadsAs(helper, saved, INVERT, Status.RUNNING);
         saved.putString("program", WRONG);
         assertLoadsAs(helper, saved, WRONG, Status.STOPPED);
@@ -265,12 +377,55 @@ public final class ControllerGameTest implements FabricGameTest {
         assertLoadsAs(helper, saved, "", Status.EMPTY);
         saved.remove("program");
         assertLoadsAs(helper, saved, "", Status.EMPTY);
+
+        controller(helper).setSource("input a = white\noutput b = blue\npid c = a to 5 gain 1 derivative 1 s\nb = c");
+        saved = controller(helper).saveWithFullMetadata(registries);
+        saved.getCompound("state").getCompound("pids").getCompound("c").remove("last");
+        controller(helper).loadWithComponents(saved, registries);
+        helper.assertTrue(Double.isNaN(controller(helper).run().state().pids().get("c").lastValue()),
+            "an unknown last value became a number, so the first real one would look like a sudden change");
         helper.succeed();
+    }
+
+    /** Minecraft saves only chunks that have changed, and does not see what a program does. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void onlyChangedValuesAreSaved(GameTestHelper helper) {
+        helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 2, DyeColor.WHITE));
+        place(helper, CONTROLLER, INVERT);
+        // Another one in the same chunk.
+        place(helper, CONTROLLER.above(2), INVERT);
+        LevelChunk chunk = helper.getLevel().getChunkAt(helper.absolutePos(CONTROLLER));
+        helper.startSequence()
+            .thenIdle(SETTLE_TICKS)
+            // Within one tick, because Minecraft can save the chunk at any time, and other tests can use it.
+            .thenExecute(() -> {
+                HolderLookup.Provider registries = helper.getLevel().registryAccess();
+                needsSaving(helper, chunk);
+                helper.assertFalse(needsSaving(helper, chunk), "the same values would be saved again");
+                List<ControllerBlockEntity> controllers = List.of(controller(helper), helper.getBlockEntity(CONTROLLER.above(2)));
+                controllers.forEach(controller -> controller.run().scan(input -> new AnalogSignal(5)));
+                // What "/data get block" does. It does not save the chunk.
+                CompoundTag data = controller(helper).saveWithFullMetadata(registries);
+                controllers.getLast().saveWithFullMetadata(registries);
+                helper.assertTrue(needsSaving(helper, chunk), "the new values would not be saved");
+                helper.assertFalse(needsSaving(helper, chunk), "the new values would be saved twice");
+                controller(helper).loadWithComponents(data, registries);
+                helper.assertFalse(needsSaving(helper, chunk), "loaded values would be saved again");
+            })
+            .thenSucceed();
+    }
+
+    /** Whether Minecraft would write this chunk if it saved the world now. */
+    private static boolean needsSaving(GameTestHelper helper, LevelChunk chunk) {
+        chunk.setUnsaved(false);
+        ServerLifecycleEvents.BEFORE_SAVE.invoker().onBeforeSave(helper.getLevel().getServer(), false, false);
+        return chunk.isUnsaved();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void commandsCanChangeTheProgram(GameTestHelper helper) {
         helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
+        helper.setBlock(WEST, ModBlocks.SIGNAL_TEST_BLOCK);
         place(helper, CONTROLLER, "output b = blue\nb = 7");
         helper.startSequence()
             .thenIdle(SETTLE_TICKS)
@@ -288,50 +443,74 @@ public final class ControllerGameTest implements FabricGameTest {
     }
 
     /**
-     * The output of the first program rises for 200 ticks after every start, so it shows that the program
-     * has started again. The second one stops if it runs before its input has arrived.
+     * The first program counts its scans, so it shows that it goes on where it was. The second one would stop if
+     * it ran before its input has arrived. The third one has stopped before.
      */
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 2400)
-    public void theProgramStartsAgainAfterReloadingTheChunk(GameTestHelper helper) {
+    public void programsContinueAfterReloadingTheChunk(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 8000);
         BlockPos pos = chunk.getBlockAt(8, 200, 8);
         BlockPos divider = pos.above(4);
-        String program = "output b = blue\nvar n = 0\nif n < 200 then\nn = n + 1\nend\nb = n * 100";
+        BlockPos stopped = pos.above(8);
+        int[] before = new int[1];
 
         level.setChunkForced(chunk.x, chunk.z, true);
         level.setBlockAndUpdate(pos, ModBlocks.PROGRAMMABLE_CONTROLLER.defaultBlockState());
         level.setBlockAndUpdate(pos.east(), ModBlocks.SIGNAL_CABLE.defaultBlockState());
-        ((ControllerBlockEntity) level.getBlockEntity(pos)).setSource(program);
+        ((ControllerBlockEntity) level.getBlockEntity(pos)).setSource("output b = blue\nif b < 65000 then b = b + 1 end");
         level.setBlockAndUpdate(divider, ModBlocks.PROGRAMMABLE_CONTROLLER.defaultBlockState());
         level.setBlockAndUpdate(divider.east(), device(ModBlocks.SIGNAL_TEST_BLOCK, 1, DyeColor.WHITE));
         ((ControllerBlockEntity) level.getBlockEntity(divider)).setSource(DIVIDE);
+        level.setBlockAndUpdate(stopped, ModBlocks.PROGRAMMABLE_CONTROLLER.defaultBlockState());
+        ((ControllerBlockEntity) level.getBlockEntity(stopped)).setSource("output b = blue\nb = 1 / b");
+        LevelChunk loaded = level.getChunk(chunk.x, chunk.z);
         helper.startSequence()
-            .thenWaitUntil(() -> assertRemoteSignal(helper, pos.east(), 20_000))
+            .thenWaitUntil(() -> helper.assertTrue(remoteSignal(helper, pos.east()) > 100, "still counting"))
             .thenExecute(() -> assertRemoteSignal(helper, divider, 30_000))
             // The lamp changes in a block tick. These start later than the signals.
             .thenWaitUntil(() -> assertTicking(helper, pos))
-            .thenWaitUntil(() -> assertRemoteLamp(helper, pos, Status.RUNNING))
-            // Loading starts a stopped program again, so its lamp must not stay as it was saved.
+            .thenWaitUntil(() -> assertRemoteLamp(helper, stopped, Status.STOPPED))
+            // The lamp must not stay as it was saved.
             .thenExecute(() -> level.setBlock(pos,
                 level.getBlockState(pos).setValue(ControllerBlock.STATUS, Status.STOPPED), Block.UPDATE_CLIENTS))
             .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, false))
-            .thenWaitUntil(() -> assertLoaded(helper, pos, false))
+            // The chunk stays loaded for a while, and the program goes on until the last moment.
+            .thenWaitUntil(() -> {
+                if (LevelSignals.of(level).part(pos) != null) {
+                    before[0] = remoteSignal(helper, pos.east());
+                    // As if Minecraft had just saved it. Only the program gives a reason to save it again.
+                    loaded.setUnsaved(false);
+                }
+                assertLoaded(helper, pos, false);
+            })
+            .thenIdle(20)
             .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, true))
             .thenWaitUntil(() -> assertLoaded(helper, pos, true))
+            .thenIdle(3)
             .thenExecute(() -> {
-                int signal = remoteSignal(helper, pos.east());
-                helper.assertTrue(signal < 20_000, "the program did not start again: " + signal);
+                int now = remoteSignal(helper, pos.east());
+                helper.assertTrue(now >= before[0] && now <= before[0] + 10,
+                    "the program did not continue: " + before[0] + " became " + now);
             })
             .thenWaitUntil(() -> assertRemoteLamp(helper, pos, Status.RUNNING))
-            .thenWaitUntil(() -> assertRemoteSignal(helper, pos.east(), 20_000))
-            .thenExecute(() -> assertRemoteSignal(helper, divider, 30_000))
+            .thenWaitUntil(() -> helper.assertTrue(remoteSignal(helper, pos.east()) > before[0] + 3, "the program does not count"))
+            .thenExecute(() -> {
+                assertRemoteSignal(helper, divider, 30_000);
+                assertRemoteLamp(helper, stopped, Status.STOPPED);
+                ControllerBlockEntity controller = (ControllerBlockEntity) level.getBlockEntity(stopped);
+                helper.assertValueEqual(controller.status(), Status.STOPPED, "status of the stopped program");
+                // Starting it again helps, and it begins with 0 again.
+                controller.setSource("output b = blue\nb = b + 1");
+                helper.assertValueEqual(controller.run().output(0).value(), 0, "first output");
+            })
             .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, false))
             .thenSucceed();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void requestsOfPlayersAreChecked(GameTestHelper helper) {
+        helper.setBlock(WEST, ModBlocks.SIGNAL_TEST_BLOCK);
         place(helper, CONTROLLER, "");
         ServerPlayer player = playerAt(helper, CONTROLLER.above());
         helper.useBlock(CONTROLLER, player);
@@ -521,6 +700,14 @@ public final class ControllerGameTest implements FabricGameTest {
             helper.absolutePos(CONTROLLER), helper.getBlockState(CONTROLLER), saved, helper.getLevel().registryAccess());
         helper.assertValueEqual(loaded.source(), program, "loaded program");
         helper.assertValueEqual(loaded.status(), status, "status after loading");
+    }
+
+    private static ListTag listOf(String... texts) {
+        ListTag list = new ListTag();
+        for (String text : texts) {
+            list.add(StringTag.valueOf(text));
+        }
+        return list;
     }
 
     private static void assertSignal(GameTestHelper helper, BlockPos pos, DyeColor channel, int expected) {

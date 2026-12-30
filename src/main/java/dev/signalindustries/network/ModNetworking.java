@@ -4,6 +4,7 @@ import dev.signalindustries.menu.ControllerMenu;
 import dev.signalindustries.menu.TerminalMenu;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,12 +29,15 @@ public final class ModNetworking {
         PayloadTypeRegistry.playC2S().register(ApplyProgramPayload.TYPE, ApplyProgramPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ConfigureDevicePayload.TYPE, ConfigureDevicePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ManualSignalPayload.TYPE, ManualSignalPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(ForgetDevicePayload.TYPE, ForgetDevicePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(TerminalUpdatePayload.TYPE, TerminalUpdatePayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ApplyProgramPayload.TYPE,
             (payload, context) -> receive(payload, context.player()));
         ServerPlayNetworking.registerGlobalReceiver(ConfigureDevicePayload.TYPE,
             (payload, context) -> receive(payload, context.player()));
         ServerPlayNetworking.registerGlobalReceiver(ManualSignalPayload.TYPE,
+            (payload, context) -> receive(payload, context.player()));
+        ServerPlayNetworking.registerGlobalReceiver(ForgetDevicePayload.TYPE,
             (payload, context) -> receive(payload, context.player()));
     }
 
@@ -52,27 +56,30 @@ public final class ModNetworking {
 
     /** Runs on the server thread. */
     public static void receive(ConfigureDevicePayload payload, ServerPlayer player) {
-        TerminalMenu menu = openMenu(player, payload.containerId(), TerminalMenu.class);
-        if (menu == null) {
-            return;
-        }
-        if (isTooFast(player)) {
-            menu.reply(TerminalMenu.Reply.TOO_FAST);
-        } else {
-            menu.configure(payload.device(), payload.name(), payload.low(), payload.high(), payload.onDashboard());
-        }
+        receive(player, payload.containerId(), menu -> menu.configure(payload.device(), payload.name(), payload.low(),
+            payload.high(), payload.lossReaction(), payload.onDashboard()));
     }
 
     /** Runs on the server thread. */
     public static void receive(ManualSignalPayload payload, ServerPlayer player) {
-        TerminalMenu menu = openMenu(player, payload.containerId(), TerminalMenu.class);
+        receive(player, payload.containerId(), menu -> menu.setManualSignal(payload.device(), payload.signal()));
+    }
+
+    /** Runs on the server thread. */
+    public static void receive(ForgetDevicePayload payload, ServerPlayer player) {
+        receive(player, payload.containerId(), menu -> menu.forget(payload.device()));
+    }
+
+    /** Handles a request to a terminal, if the player may send it. */
+    private static void receive(ServerPlayer player, int containerId, Consumer<TerminalMenu> request) {
+        TerminalMenu menu = openMenu(player, containerId, TerminalMenu.class);
         if (menu == null) {
             return;
         }
         if (isTooFast(player)) {
             menu.reply(TerminalMenu.Reply.TOO_FAST);
         } else {
-            menu.setManualSignal(payload.device(), payload.signal());
+            request.accept(menu);
         }
     }
 

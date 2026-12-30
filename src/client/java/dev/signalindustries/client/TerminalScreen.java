@@ -1,6 +1,7 @@
 package dev.signalindustries.client;
 
 import static dev.signalindustries.client.WindowFrame.BAD_COLOR;
+import static dev.signalindustries.client.WindowFrame.NOTICE_COLOR;
 import static dev.signalindustries.client.WindowFrame.TEXT_COLOR;
 
 import dev.signalindustries.block.SignalDeviceBlock;
@@ -10,9 +11,12 @@ import dev.signalindustries.core.scada.AlarmHistory;
 import dev.signalindustries.core.scada.AlarmLimits;
 import dev.signalindustries.core.scada.Reading;
 import dev.signalindustries.core.scada.Status;
+import dev.signalindustries.core.scada.Trend;
 import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.core.signal.LossReaction;
 import dev.signalindustries.menu.TerminalMenu;
 import dev.signalindustries.network.ConfigureDevicePayload;
+import dev.signalindustries.network.ForgetDevicePayload;
 import dev.signalindustries.network.ManualSignalPayload;
 import dev.signalindustries.network.ModNetworking;
 import dev.signalindustries.network.TerminalUpdatePayload.Alarms;
@@ -23,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -58,6 +63,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private static final int LINE = 10;
     private static final int TAB_WIDTH = 82;
     private static final int BOX_HEIGHT = 16;
+    private static final int BUTTON_HEIGHT = 18;
     private static final int MAX_DIGITS = 5;
 
     private static final int DASHBOARD_COLUMNS = 2;
@@ -67,7 +73,6 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private static final int LIST_FAINT_TEXT = 0xFFA8A8A8;
     private static final int LIST_ALARM = 0xFFFF6B5E;
     private static final int LIST_MANUAL = 0xFFFFB52E;
-    private static final int MANUAL_COLOR = 0xFF8A4B00;
 
     private Page page = Page.DASHBOARD;
     /** What the widgets show. Other objects in the menu mean that the server has sent something new. */
@@ -83,6 +88,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private String low = "";
     private String high = "";
     private String manual = "";
+    private LossReaction lossReaction = LossReaction.OFF;
     private boolean onDashboard;
 
     private int ticksUntilNextRequest;
@@ -99,10 +105,13 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private DeviceWidgets widgets;
 
     /** The widgets for the selected device. */
-    private record DeviceWidgets(EditBox name, EditBox low, EditBox high, CycleButton<Boolean> onDashboard, Button save,
-                                 EditBox manual, Button setManual, Button setAutomatic) {
-        List<AbstractWidget> all() {
-            return List.of(name, low, high, onDashboard, save, manual, setManual, setAutomatic);
+    private record DeviceWidgets(EditBox name, EditBox low, EditBox high, CycleButton<LossReaction> lossReaction,
+                                 CycleButton<Boolean> onDashboard, Button save, EditBox manual, Button setManual,
+                                 Button setAutomatic, Button forget) {
+        /** From top to bottom. */
+        List<List<AbstractWidget>> rows() {
+            return List.of(List.of(name), List.of(low, high), List.of(lossReaction), List.of(onDashboard, save),
+                List.of(manual, setManual, setAutomatic), List.of(forget));
         }
     }
 
@@ -161,37 +170,44 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         int third = (width - 2 * GAP) / 3;
         // "Automatic" needs more space than "Set" in the smallest window.
         int setWidth = third - 2 * GAP;
-        // Four lines of text about the device come first, and each row of boxes has a label above it.
-        int y = topPos + TOP + 4 * LINE + 2 + LINE;
-        EditBox nameBox = addBox(left, y, width, name, text("name"), DeviceSettings.MAX_NAME_LENGTH, value -> name = value);
-        y += BOX_HEIGHT + 2 + LINE;
-        EditBox lowBox = addNumberBox(left, y, half, low, text("low"), value -> low = value);
-        EditBox highBox = addNumberBox(left + half + GAP, y, half, high, text("high"), value -> high = value);
+        EditBox nameBox = addBox(left, width, name, text("name"), DeviceSettings.MAX_NAME_LENGTH, value -> name = value);
+        EditBox lowBox = addNumberBox(left, half, low, text("low"), value -> low = value);
+        EditBox highBox = addNumberBox(left + half + GAP, half, high, text("high"), value -> high = value);
         lowBox.setHint(text("no_limit"));
         highBox.setHint(text("no_limit"));
-        y += BOX_HEIGHT + GAP;
+        CycleButton<LossReaction> lossButton = addRenderableWidget(CycleButton
+            .<LossReaction>builder(reaction -> text("without_signal." + reaction.name().toLowerCase(Locale.ROOT)))
+            .withValues(LossReaction.values()).withInitialValue(lossReaction)
+            .create(left, 0, width, BUTTON_HEIGHT, text("without_signal"), (button, value) -> {
+                lossReaction = value;
+                updateWidgets();
+            }));
         CycleButton<Boolean> dashboardButton = addRenderableWidget(CycleButton.onOffBuilder(onDashboard)
-            .create(left, y, width - third - GAP, BOX_HEIGHT + 2, text("on_dashboard"), (button, value) -> {
+            .create(left, 0, width - third - GAP, BUTTON_HEIGHT, text("on_dashboard"), (button, value) -> {
                 onDashboard = value;
                 updateWidgets();
             }));
-        Button saveButton = addRenderableWidget(Button.builder(text("save"), button -> save())
-            .bounds(left + width - third, y, third, BOX_HEIGHT + 2).build());
-        y += BOX_HEIGHT + 2 + GAP + LINE;
-        EditBox manualBox = addNumberBox(left, y, third, manual, text("manual"), value -> manual = value);
-        Button setButton = addRenderableWidget(Button.builder(text("manual.set"), button -> setManual())
-            .bounds(left + third + GAP, y - 1, setWidth, BOX_HEIGHT + 2).build());
-        Button automaticButton = addRenderableWidget(Button.builder(text("manual.automatic"),
-                button -> sendManual(ManualSignalPayload.AUTOMATIC))
-            .bounds(left + third + setWidth + 2 * GAP, y - 1, width - third - setWidth - 2 * GAP, BOX_HEIGHT + 2).build());
+        Button saveButton = addButton(left + width - third, third, text("save"), this::save);
+        EditBox manualBox = addNumberBox(left, third, manual, text("manual"), value -> manual = value);
+        Button setButton = addButton(left + third + GAP, setWidth, text("manual.set"), this::setManual);
+        Button automaticButton = addButton(left + third + setWidth + 2 * GAP, width - third - setWidth - 2 * GAP,
+            text("manual.automatic"), () -> sendManual(ManualSignalPayload.AUTOMATIC));
+        Button forgetButton = addButton(left, width, text("forget"), this::forget);
 
-        widgets = new DeviceWidgets(nameBox, lowBox, highBox, dashboardButton, saveButton, manualBox, setButton, automaticButton);
+        widgets = new DeviceWidgets(nameBox, lowBox, highBox, lossButton, dashboardButton, saveButton, manualBox, setButton,
+            automaticButton, forgetButton);
         fillDeviceList();
         updateWidgets();
     }
 
-    private EditBox addBox(int x, int y, int width, String value, Component label, int maxLength, Consumer<String> listener) {
-        EditBox box = addRenderableWidget(new EditBox(font, x, y, width, BOX_HEIGHT, label));
+    /** {@link #arrangeWidgets} moves it to its row. */
+    private Button addButton(int x, int width, Component label, Runnable action) {
+        return addRenderableWidget(Button.builder(label, button -> action.run()).bounds(x, 0, width, BUTTON_HEIGHT).build());
+    }
+
+    /** {@link #arrangeWidgets} moves it to its row. */
+    private EditBox addBox(int x, int width, String value, Component label, int maxLength, Consumer<String> listener) {
+        EditBox box = addRenderableWidget(new EditBox(font, x, 0, width, BOX_HEIGHT, label));
         box.setMaxLength(maxLength);
         box.setValue(value);
         box.moveCursorToStart(false);
@@ -203,10 +219,29 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         return box;
     }
 
-    private EditBox addNumberBox(int x, int y, int width, String value, Component label, Consumer<String> listener) {
-        EditBox box = addBox(x, y, width, value, label, MAX_DIGITS, listener);
+    private EditBox addNumberBox(int x, int width, String value, Component label, Consumer<String> listener) {
+        EditBox box = addBox(x, width, value, label, MAX_DIGITS, listener);
         box.setFilter(text -> text.chars().allMatch(c -> c >= '0' && c <= '9'));
         return box;
+    }
+
+    /** Not every device has every setting, so the rows move together. Returns where the last one ends. */
+    private int arrangeWidgets() {
+        // Four lines of text about the device come first.
+        int y = topPos + TOP + 4 * LINE + 2;
+        for (List<AbstractWidget> row : widgets.rows()) {
+            if (row.stream().noneMatch(widget -> widget.visible)) {
+                continue;
+            }
+            // A box has a label above it, and buttons next to it are a little higher than the box.
+            boolean hasBox = row.getFirst() instanceof EditBox;
+            y += hasBox ? LINE : 0;
+            for (AbstractWidget widget : row) {
+                widget.setY(hasBox && !(widget instanceof EditBox) ? y - 1 : y);
+            }
+            y += (hasBox ? BOX_HEIGHT : BUTTON_HEIGHT) + GAP;
+        }
+        return y;
     }
 
     // --- The data of the screen ---
@@ -215,7 +250,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         List<DeviceRow> rows = new ArrayList<>();
         DeviceRow selectedRow = null;
         for (Device device : menu.plant().devices()) {
-            DeviceRow row = new DeviceRow(device, rows.size());
+            DeviceRow row = new DeviceRow(device);
             rows.add(row);
             if (selected != null && selected.pos() == device.pos()) {
                 selectedRow = row;
@@ -249,6 +284,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         name = selected == null ? "" : selected.name();
         low = selected == null || selected.low() == AlarmLimits.NONE.low() ? "" : String.valueOf(selected.low());
         high = selected == null || selected.high() == AlarmLimits.NONE.high() ? "" : String.valueOf(selected.high());
+        lossReaction = selected == null ? LossReaction.OFF : selected.lossReaction();
         onDashboard = selectedOnDashboard;
         if (widgets != null) {
             // The boxes report each new text, so the fields have to be complete before.
@@ -258,6 +294,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
             widgets.high.setValue(values[2]);
             widgets.manual.setValue(values[3]);
             widgets.name.moveCursorToStart(false);
+            widgets.lossReaction.setValue(lossReaction);
             widgets.onDashboard.setValue(onDashboard);
             updateWidgets();
         }
@@ -283,6 +320,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
     private boolean isChanged() {
         return selected != null && (!name.equals(selected.name()) || onDashboard != selectedOnDashboard
+            || lossReaction != selected.lossReaction()
             || number(low, AlarmLimits.NONE.low()) != selected.low() || number(high, AlarmLimits.NONE.high()) != selected.high());
     }
 
@@ -307,20 +345,24 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         if (widgets == null) {
             return;
         }
-        Reading reading = selectedReading();
-        boolean connected = selected != null && reading.status() != Status.MISSING;
-        boolean hasSignal = connected && reading.signal() != Reading.NO_SIGNAL;
-        widgets.name.visible = connected;
-        widgets.low.visible = hasSignal;
-        widgets.high.visible = hasSignal;
-        widgets.onDashboard.visible = selected != null;
-        widgets.save.visible = selected != null;
+        boolean isConnected = selected != null && menu.isConnected(selected.pos());
+        // Controllers have no signal of their own.
+        SignalDeviceBlock block = isConnected && selected.type().getBlock() instanceof SignalDeviceBlock type ? type : null;
+        widgets.name.visible = isConnected;
+        widgets.low.visible = block != null;
+        widgets.high.visible = block != null;
+        widgets.lossReaction.visible = block != null && block.isReceiver();
+        widgets.onDashboard.visible = isConnected;
+        widgets.save.visible = isConnected;
         widgets.save.active = ticksUntilNextRequest == 0 && isChanged() && hasValidLimits();
-        widgets.manual.visible = hasSignal;
-        widgets.setManual.visible = hasSignal;
+        widgets.manual.visible = block != null;
+        widgets.setManual.visible = block != null;
         widgets.setManual.active = ticksUntilNextRequest == 0 && !manual.isEmpty() && !isTooLarge(manual);
-        widgets.setAutomatic.visible = hasSignal;
-        widgets.setAutomatic.active = ticksUntilNextRequest == 0 && reading.isManual();
+        widgets.setAutomatic.visible = block != null;
+        widgets.setAutomatic.active = ticksUntilNextRequest == 0 && selectedReading().isManual();
+        widgets.forget.visible = selected != null && !isConnected;
+        widgets.forget.active = ticksUntilNextRequest == 0;
+        arrangeWidgets();
     }
 
     @Override
@@ -356,10 +398,14 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
             return;
         }
         // As the server will do it, so that the box shows what is saved.
-        name = new DeviceSettings(name, AlarmLimits.NONE, null).name();
+        name = DeviceSettings.correctName(name);
         widgets.name.setValue(name);
         send(new ConfigureDevicePayload(menu.containerId, selected.pos(), name, number(low, AlarmLimits.NONE.low()),
-            number(high, AlarmLimits.NONE.high()), onDashboard));
+            number(high, AlarmLimits.NONE.high()), lossReaction, onDashboard));
+    }
+
+    private void forget() {
+        send(new ForgetDevicePayload(menu.containerId, selected.pos()));
     }
 
     private void setManual() {
@@ -407,13 +453,21 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
     private static Component statusOf(Reading reading) {
         if (reading.isManual()) {
-            return text("status.manual", reading.automaticSignal());
+            return reading.automaticSignal() == Reading.NO_SIGNAL ? text("status.manual_only")
+                : text("status.manual", reading.automaticSignal());
         }
         return text("status." + reading.status().name().toLowerCase(Locale.ROOT));
     }
 
     private static Component describe(Alarm alarm, int signal) {
         return text("alarm." + alarm.name().toLowerCase(Locale.ROOT), signal);
+    }
+
+    /** The status, and the alarm if it says something else. */
+    private static Component describe(Reading reading) {
+        boolean aboutSignal = reading.alarm() == Alarm.LOW || reading.alarm() == Alarm.HIGH;
+        return aboutSignal && reading.signal() != Reading.NO_SIGNAL
+            ? statusOf(reading).copy().append(" · ").append(describe(reading.alarm(), reading.signal())) : statusOf(reading);
     }
 
     /** What a signal stands for, such as a temperature. */
@@ -441,13 +495,12 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
     // --- Drawing ---
 
+    /** A new list of devices can arrive between two ticks, so for one frame a row can show a device that is gone. */
     private final class DeviceRow extends TerminalList.Row {
         private final Device device;
-        private final int index;
 
-        DeviceRow(Device device, int index) {
+        DeviceRow(Device device) {
             this.device = device;
-            this.index = index;
         }
 
         @Override
@@ -457,10 +510,10 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
         @Override
         void draw(GuiGraphics graphics, int left, int top, int right) {
-            Reading reading = menu.readings().get(index);
+            Reading reading = menu.reading(device.pos());
             WindowFrame.drawChannel(graphics, left, top + 1, channelColor(device));
             int color = reading.alarm() != Alarm.NONE ? LIST_ALARM : reading.isManual() ? LIST_MANUAL
-                : reading.status() == Status.MISSING ? LIST_FAINT_TEXT : LIST_TEXT;
+                : menu.isConnected(device.pos()) ? LIST_TEXT : LIST_FAINT_TEXT;
             Component value = reading.signal() == Reading.NO_SIGNAL
                 ? Component.empty() : Component.literal(String.valueOf(reading.signal()));
             drawPair(graphics, nameOf(device), color, value, color, left + 11, top + 1, right);
@@ -468,7 +521,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
         @Override
         public Component getNarration() {
-            return TerminalList.narrate(nameOf(device), statusOf(menu.readings().get(index)));
+            return TerminalList.narrate(nameOf(device), statusOf(menu.reading(device.pos())));
         }
     }
 
@@ -563,18 +616,24 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         WindowFrame.drawChannel(graphics, left + 4, top + 4, channelColor(device));
 
         boolean hasSignal = reading.signal() != Reading.NO_SIGNAL;
-        int color = reading.alarm() != Alarm.NONE ? BAD_COLOR : reading.isManual() ? MANUAL_COLOR : TEXT_COLOR;
+        int color = colorOf(reading);
         drawPair(graphics, nameOf(device), TEXT_COLOR,
             hasSignal ? Component.literal(String.valueOf(reading.signal())) : Component.empty(), color,
             left + 14, top + 4, right - 4);
         // For a sensor, the meaning says more than that it measures.
-        boolean showsMeaning = hasSignal && !reading.isManual() && reading.status() != Status.BLOCKED;
+        boolean showsMeaning = hasSignal && !reading.isManual()
+            && reading.status() != Status.BLOCKED && reading.status() != Status.NO_SIGNAL;
         drawShortened(graphics, showsMeaning ? meaning(device, reading.signal()) : statusOf(reading),
             left + 4, top + 14, right - 4, color);
-        if (reading.status() == Status.MISSING || hasSignal) {
+        // Controllers have no graph.
+        if (hasSignal || IntStream.of(samples).anyMatch(sample -> sample != Trend.GAP)) {
             TrendGraph.draw(graphics, left + 4, top + 25, right - left - 8, bottom - top - 29, samples,
                 new AlarmLimits(device.low(), device.high()));
         }
+    }
+
+    private static int colorOf(Reading reading) {
+        return reading.alarm() != Alarm.NONE ? BAD_COLOR : reading.isManual() ? NOTICE_COLOR : TEXT_COLOR;
     }
 
     private void renderDevice(GuiGraphics graphics) {
@@ -598,17 +657,14 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
             drawShortened(graphics, text("meaning", reading.signal(), meaning(selected, reading.signal())),
                 left, y + 2 * LINE, right, TEXT_COLOR);
         }
-        drawShortened(graphics, reading.alarm() == Alarm.NONE ? statusOf(reading)
-                : statusOf(reading).copy().append(" · ").append(describe(reading.alarm(), reading.signal())),
-            left, y + 3 * LINE, right,
-            reading.alarm() != Alarm.NONE ? BAD_COLOR : reading.isManual() ? MANUAL_COLOR : TEXT_COLOR);
+        drawShortened(graphics, describe(reading), left, y + 3 * LINE, right, colorOf(reading));
 
         for (EditBox box : List.of(widgets.name, widgets.low, widgets.high, widgets.manual)) {
             if (box.visible) {
                 graphics.drawString(font, box.getMessage(), box.getX() - leftPos, box.getY() - topPos - LINE + 1, TEXT_COLOR, false);
             }
         }
-        int messageY = widgets.manual.getY() - topPos + BOX_HEIGHT + GAP;
+        int messageY = arrangeWidgets() - topPos;
         Component problem = problem();
         if (problem != null) {
             renderMessage(graphics, problem, left, messageY, right - left, BAD_COLOR);

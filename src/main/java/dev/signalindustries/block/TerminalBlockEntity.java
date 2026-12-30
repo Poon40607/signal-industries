@@ -16,17 +16,19 @@ import dev.signalindustries.signal.LevelSignals;
 import dev.signalindustries.signal.ObservedPart;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import java.util.HashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +37,7 @@ import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -50,6 +53,8 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
     public static final int SAMPLE_TICKS = SensorBlock.SAMPLE_TICKS;
     public static final int MAX_DEVICES = 1_000;
     public static final int MAX_DASHBOARD_SIZE = 6;
+    /** Every device can have a name and be replaced by another one with a name. */
+    public static final int MAX_LIST_SIZE = 2 * MAX_DEVICES + MAX_DASHBOARD_SIZE;
     /**
      * Two seconds. While players build, the plant changes all the time. After loading, the first search also
      * waits this long, because the other chunks of the plant may load later.
@@ -59,11 +64,26 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
     /** Of the id of a block. Far longer than those of this mod. */
     public static final int MAX_TYPE_LENGTH = 128;
 
+    /**
+     * For how many samples a device has to be gone before there is an alarm. Players replace cables, and a
+     * search that ran in this moment is repeated until then.
+     */
+    private static final int SAMPLES_UNTIL_ALARM = SAMPLES_BETWEEN_SEARCHES + 1;
+
     /** Saved with the data, so that a later version of the mod can convert older terminals. */
-    private static final int DATA_VERSION = 1;
+    private static final int DATA_VERSION = 2;
+
+    /** What the terminal shows of a device that it cannot find any more. */
+    private record Known(BlockState type, String name) {
+        static final Known UNKNOWN = new Known(Blocks.AIR.defaultBlockState(), "");
+    }
 
     /** The device and its graph, in the order in which players have added them. */
     private final Map<Long, Trend> dashboard = new LinkedHashMap<>();
+    /** The devices that have a name or are on the dashboard. The terminal misses them when they are gone. */
+    private final Map<Long, Known> known = new LinkedHashMap<>();
+    /** For how many samples in a row a device has been gone. Contains only those that were gone in the last one. */
+    private Map<Long, Integer> samplesGone = Map.of();
     private AlarmHistory history = new AlarmHistory();
     /** The limits with which the active alarms were checked. */
     private final Map<Long, AlarmLimits> checkedLimits = new Long2ObjectOpenHashMap<>();
@@ -71,8 +91,11 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
     /** The nearest ones come first. Null until the first search is done. */
     @Nullable
     private List<Long> devices;
+    /** The same devices. */
+    private Set<Long> connected = Set.of();
     private boolean incomplete;
-    /** Contains every device of the list. */
+    private boolean reachesUnloaded;
+    /** Contains every device of the list, and those that are missing. */
     private Long2ObjectMap<Reading> readings = new Long2ObjectOpenHashMap<>();
 
     @Nullable
@@ -80,8 +103,6 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
     private int samplesUntilNextSearch;
     private boolean searchedBefore;
     private int changesBeforeSearch;
-    /** The devices with an active alarm that the search had to find if they are still connected. */
-    private List<Long> alarmsBeforeSearch = List.of();
 
     private int listRevision;
     private int alarmRevision;
@@ -94,32 +115,33 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
     /** Runs every {@link #SAMPLE_TICKS}. */
     void sample(ServerLevel level) {
         LevelSignals signals = LevelSignals.of(level);
-        updateDevices(level, signals);
+        updateDevices(signals);
         sampleNumber++;
         if (devices != null) {
             Long2ObjectMap<Reading> newReadings = new Long2ObjectOpenHashMap<>(devices.size());
             for (long device : devices) {
                 newReadings.put(device, read(level, signals, device));
             }
+            checkMissingDevices(level, signals, newReadings);
             readings = newReadings;
         }
         dashboard.forEach((device, trend) -> trend.add(reading(device).signal()));
     }
 
-    private void updateDevices(ServerLevel level, LevelSignals signals) {
+    private void updateDevices(LevelSignals signals) {
         if (search != null && search.isDone()) {
             devices = search.devices();
+            connected = new LongOpenHashSet(devices);
             incomplete = search.isIncomplete();
+            reachesUnloaded = search.reachesUnloaded();
             search = null;
             listRevision++;
-            endAlarmsOfRemovedDevices(level);
         }
         if (samplesUntilNextSearch > 0) {
             samplesUntilNextSearch--;
         } else if (search == null && !(searchedBefore && signals.changes() == changesBeforeSearch)) {
             searchedBefore = true;
             changesBeforeSearch = signals.changes();
-            alarmsBeforeSearch = history.devicesWithActiveAlarm().stream().filter(device -> isLoaded(level, device)).toList();
             search = signals.search(worldPosition, MAX_DEVICES);
             samplesUntilNextSearch = SAMPLES_BETWEEN_SEARCHES - 1;
         }
@@ -129,68 +151,140 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
     private Reading read(ServerLevel level, LevelSignals signals, long device) {
         // The part is missing if the device was removed after the last search.
         if (!(signals.part(device) instanceof ObservedPart part)) {
-            return Reading.MISSING;
+            return Reading.automatic(Reading.NO_SIGNAL, Status.MISSING, history.active(device));
         }
-        AnalogSignal signal = part.signal();
+        DeviceSettings settings = signals.settings(device);
+        remember(device, new Known(part.type(), settings.name()));
         Status status = part.status();
-        Alarm alarm = history.active(device);
+        // A failed device does not send or use its signal.
+        int signal = status == Status.FAILED ? Reading.NO_SIGNAL : valueOf(part.signal());
         if (part.isReady()) {
-            alarm = updateAlarm(level, device, part.type(), signals.settings(device), signal, status);
+            updateAlarm(level, device, settings.limits(), signal, status);
         }
-        return new Reading(signal == null ? Reading.NO_SIGNAL : signal.value(), status, alarm,
-            part instanceof DevicePart other && other.isManual() ? other.automaticSignal().value() : Reading.NO_SIGNAL);
+        return part instanceof DevicePart other && other.isManual()
+            ? new Reading(signal, status, history.active(device), true, valueOf(other.automaticSignal()))
+            : Reading.automatic(signal, status, history.active(device));
     }
 
-    private Alarm updateAlarm(ServerLevel level, long device, BlockState type, DeviceSettings settings,
-                              @Nullable AnalogSignal signal, Status status) {
-        Alarm current = history.active(device);
-        Alarm alarm = Alarm.NONE;
-        if (status == Status.STOPPED) {
-            alarm = Alarm.STOPPED;
-        } else if (signal != null) {
-            // The margin is for moving signals. New limits count immediately.
-            boolean sameLimits = settings.limits().equals(checkedLimits.getOrDefault(device, settings.limits()));
-            alarm = settings.limits().check(signal.value(), sameLimits ? current : Alarm.NONE);
+    private static int valueOf(@Nullable AnalogSignal signal) {
+        return signal == null ? Reading.NO_SIGNAL : signal.value();
+    }
+
+    /** Only if the terminal has a reason to miss this device later. */
+    private void remember(long device, Known now) {
+        Known before = known.get(device);
+        if (now.name.isEmpty() && !dashboard.containsKey(device)) {
+            if (before != null) {
+                known.remove(device);
+                setChanged();
+            }
+        } else if (!now.equals(before) && (before != null || known.size() < MAX_DEVICES)) {
+            known.put(device, now);
+            setChanged();
         }
+    }
+
+    private void updateAlarm(ServerLevel level, long device, AlarmLimits limits, int signal, Status status) {
+        Alarm current = history.active(device);
+        Alarm alarm = switch (status) {
+            // Nobody knows how it is.
+            case NOT_LOADED -> current;
+            case FAILED -> Alarm.FAILED;
+            case STOPPED -> Alarm.STOPPED;
+            case NO_SIGNAL, WAITING -> Alarm.NO_SIGNAL;
+            // The margin is for moving signals. New limits count immediately.
+            default -> signal == Reading.NO_SIGNAL ? Alarm.NONE
+                : limits.check(signal, limits.equals(checkedLimits.getOrDefault(device, limits)) ? current : Alarm.NONE);
+        };
         if (alarm == Alarm.NONE) {
             checkedLimits.remove(device);
         } else {
-            checkedLimits.put(device, settings.limits());
+            checkedLimits.put(device, limits);
         }
-        if (alarm != current) {
-            if (alarm == Alarm.NONE) {
-                history.end(device, level.getGameTime());
-            } else {
-                history.start(device, BuiltInRegistries.BLOCK.getKey(type.getBlock()).toString(), settings.name(), alarm,
-                    signal == null ? Reading.NO_SIGNAL : signal.value(), level.getGameTime());
-            }
-            alarmsChanged();
+        setAlarm(level, device, alarm, signal);
+    }
+
+    private void setAlarm(ServerLevel level, long device, Alarm alarm, int signal) {
+        if (alarm == history.active(device)) {
+            return;
         }
-        return alarm;
+        if (alarm == Alarm.NONE) {
+            history.end(device, level.getGameTime());
+        } else {
+            Known now = LevelSignals.of(level).part(device) instanceof ObservedPart part
+                ? new Known(part.type(), LevelSignals.of(level).settings(device).name()) : describe(device);
+            history.start(device, BuiltInRegistries.BLOCK.getKey(now.type.getBlock()).toString(), now.name, alarm, signal,
+                level.getGameTime());
+        }
+        alarmRevision++;
+        setChanged();
     }
 
     /**
-     * An alarm goes on while its device is not loaded, because nobody knows how it is. After loading, the
-     * device is back in the list only when the next search is done.
+     * Looks after the devices that the last search has not found. An alarm goes on while nobody knows how the
+     * device is, because it or the way to it is not loaded.
      */
-    private void endAlarmsOfRemovedDevices(ServerLevel level) {
-        Set<Long> connected = new HashSet<>(devices);
-        for (long device : alarmsBeforeSearch) {
-            if (!connected.contains(device) && isLoaded(level, device)) {
-                checkedLimits.remove(device);
-                history.end(device, level.getGameTime());
-                alarmsChanged();
+    private void checkMissingDevices(ServerLevel level, LevelSignals signals, Map<Long, Reading> newReadings) {
+        Set<Long> missing = new LinkedHashSet<>(missingDevices());
+        history.devicesWithActiveAlarm().stream().filter(device -> !connected.contains(device)).forEach(missing::add);
+        // A new map, so that the time starts again for a device that returns or is not loaded for a while.
+        Map<Long, Integer> stillGone = new Long2ObjectOpenHashMap<>();
+        for (long device : missing) {
+            boolean loaded = signals.isLoaded(device);
+            boolean gone = loaded && !(signals.part(device) instanceof ObservedPart);
+            // With an incomplete list, it may only be too far away.
+            boolean cutOff = loaded && !reachesUnloaded && !incomplete;
+            if (gone || cutOff) {
+                int samples = samplesGone.getOrDefault(device, 0) + 1;
+                stillGone.put(device, samples);
+                if (!isExpected(device)) {
+                    checkedLimits.remove(device);
+                    setAlarm(level, device, Alarm.NONE, Reading.NO_SIGNAL);
+                } else if (samples >= SAMPLES_UNTIL_ALARM) {
+                    checkedLimits.remove(device);
+                    setAlarm(level, device, Alarm.NOT_CONNECTED, Reading.NO_SIGNAL);
+                }
             }
+            newReadings.put(device, Reading.automatic(Reading.NO_SIGNAL,
+                gone || loaded && !reachesUnloaded ? Status.MISSING : Status.NOT_LOADED, history.active(device)));
         }
+        samplesGone = stillGone;
     }
 
-    private static boolean isLoaded(ServerLevel level, long device) {
-        return level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(BlockPos.getX(device)),
-            SectionPos.blockToSectionCoord(BlockPos.getZ(device))) != null;
+    private boolean isExpected(long device) {
+        return known.containsKey(device) || dashboard.containsKey(device);
     }
 
-    private void alarmsChanged() {
-        alarmRevision++;
+    /** The devices that have a name or are on the dashboard, but are not connected or not loaded. */
+    public List<Long> missingDevices() {
+        return Stream.concat(dashboard.keySet().stream(), known.keySet().stream())
+            .distinct().filter(device -> !connected.contains(device)).toList();
+    }
+
+    private Known describe(long device) {
+        return known.getOrDefault(device, Known.UNKNOWN);
+    }
+
+    /** The block of a missing device and its channel, or air if it is not known. */
+    public BlockState lastType(long device) {
+        return describe(device).type;
+    }
+
+    /** The name of a missing device. The settings of a removed block are gone. */
+    public String lastName(long device) {
+        return describe(device).name;
+    }
+
+    /** The players do not miss this device any more. */
+    public void forget(long device) {
+        if (connected.contains(device)) {
+            throw new IllegalArgumentException("The terminal would find this device again");
+        }
+        dashboard.remove(device);
+        known.remove(device);
+        checkedLimits.remove(device);
+        setAlarm((ServerLevel) level, device, Alarm.NONE, Reading.NO_SIGNAL);
+        listRevision++;
         setChanged();
     }
 
@@ -210,10 +304,10 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
 
     /** Whether the last search has found this device. */
     public boolean isConnected(long device) {
-        return readings.containsKey(device);
+        return connected.contains(device);
     }
 
-    /** {@link Reading#MISSING} if the device is not connected. */
+    /** {@link Reading#MISSING} if the terminal does not know the device. */
     public Reading reading(long device) {
         return readings.getOrDefault(device, Reading.MISSING);
     }
@@ -235,6 +329,10 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
         }
         if (!onDashboard) {
             dashboard.remove(device);
+            // Otherwise the terminal would miss a device that is removed before the next sample.
+            if (lastName(device).isEmpty()) {
+                known.remove(device);
+            }
         } else if (dashboard.size() < MAX_DASHBOARD_SIZE) {
             dashboard.put(device, new Trend());
         } else {
@@ -280,6 +378,15 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
         super.saveAdditional(tag, registries);
         tag.putInt("version", DATA_VERSION);
         tag.putLongArray("dashboard", dashboard());
+        ListTag devices = new ListTag();
+        known.forEach((pos, device) -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putLong("pos", pos);
+            saved.put("type", NbtUtils.writeBlockState(device.type));
+            saved.putString("name", device.name);
+            devices.add(saved);
+        });
+        tag.put("devices", devices);
         ListTag alarms = new ListTag();
         for (AlarmHistory.Entry entry : history.entries()) {
             CompoundTag alarm = new CompoundTag();
@@ -303,6 +410,17 @@ public final class TerminalBlockEntity extends BlockEntity implements MenuProvid
         for (long device : tag.getLongArray("dashboard")) {
             if (dashboard.size() < MAX_DASHBOARD_SIZE) {
                 dashboard.put(device, new Trend());
+            }
+        }
+        known.clear();
+        samplesGone = Map.of();
+        // Version 1 did not have them. The terminal then learns them when it finds them.
+        for (Tag element : tag.getList("devices", Tag.TAG_COMPOUND)) {
+            CompoundTag device = (CompoundTag) element;
+            if (known.size() < MAX_DEVICES) {
+                known.put(device.getLong("pos"), new Known(
+                    NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), device.getCompound("type")),
+                    shorten(device.getString("name"), DeviceSettings.MAX_NAME_LENGTH)));
             }
         }
         history = new AlarmHistory();

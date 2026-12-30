@@ -30,6 +30,11 @@ public abstract class SensorBlock extends LevelDeviceBlock {
 
     protected abstract AnalogSignal measure(ServerLevel level, BlockPos pos);
 
+    /** False if the sensor notices every change, so that its last measurement is always right. */
+    protected boolean measuresRegularly() {
+        return true;
+    }
+
     @Override
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         sample(state, level, pos);
@@ -59,6 +64,8 @@ public abstract class SensorBlock extends LevelDeviceBlock {
     @Override
     public final SignalPart createPart(SignalEngine engine, ServerLevel level, BlockPos pos, BlockState state) {
         level.scheduleTick(pos, this, 1);
-        return new SourcePart(engine, pos, state, AnalogSignal.fromRedstone(state.getValue(POWER)), false);
+        AnalogSignal estimate = AnalogSignal.fromRedstone(state.getValue(POWER));
+        return measuresRegularly() ? new SensorPart(engine, pos, state, estimate)
+            : new SourcePart(engine, pos, state, estimate, false);
     }
 }

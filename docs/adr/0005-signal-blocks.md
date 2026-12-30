@@ -58,7 +58,8 @@ would switch off until the chunk with the source is there.
 - "Loaded" means that the chunk is in the server's memory. Minecraft keeps a margin of 13 chunks
   around a chunk that is fully active. Blocks in this margin do not tick, but they stay connected
   and keep their last level. Beyond it, a source disappears and its signal drops to 0.
-- A line longer than the loaded area is cut. Telling "no signal" from "0" is still part of M008.
+- A line longer than the loaded area is cut. Since M008, the devices behind it notice that, see
+  [ADR 12](0012-lost-signals.md).
 - `/tick freeze` also stops the signals.
 - Cables have no size limit. Work per tick is limited by the engine, as described in ADR 4.
 - The ids `signal_cable` and `redstone_output`, the property `channel` and the color names are now

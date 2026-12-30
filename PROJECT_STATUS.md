@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 | Milestone | State |
 |---|---|
@@ -11,12 +11,71 @@ Last updated: 2026-12-30
 | M005 PLC language and runtime | done, with the limitations below |
 | M006 PID controller | done, with the limitations below |
 | M007 SCADA interface | done, with the limitations below |
-| M008 Fault handling and persistence | not started |
+| M008 Fault handling and persistence | done, with the limitations below |
 | M009 Multiplayer validation | not started |
 | M010 Performance profiling and release preparation | not started |
 
 The electric motor from the brief belongs to no milestone yet. The project owner decided to build it later,
 on its own.
+
+## M008: what was built
+
+A cut cable or a broken sensor no longer looks like the value 0. A machine without a signal does what is set for it, a
+program without an input pauses, and the terminal says what is wrong. Programs continue after a restart with all their
+values. The project owner chose the setting for each device, programs that pause unless they check for a missing input,
+and no wear or random breakdowns. The reasons are in [ADR 12](docs/adr/0012-lost-signals.md) and
+[ADR 13](docs/adr/0013-saved-programs.md).
+
+| Requirement | Where it is tested |
+|---|---|
+| No signal is not 0: cutting, merging, several senders, feedback loops | `SignalEngineTest`, `SignalEngineModelTest` |
+| A signal is lost after one second, and after five when loading | `ReceivedSignalTest`, `LostSignalGameTest` |
+| Programs pause, go on where they were, and can check for a missing input | `ProgramDeviceTest`, `ControllerGameTest` |
+| Controllers that need each other recover | `ProgramDeviceTest`, `ControllerGameTest` |
+| Every program goes on after saving as if nothing had happened, in random programs | `RandomProgramTest` |
+| Damaged and older saved data | `ProgramStateTest`, `SavedDeviceSettingsTest`, `ControllerGameTest`, `TerminalGameTest` |
+| All three settings for pumps and redstone outputs, also after a reload | `LostSignalGameTest` |
+| Sensors that do not run, sources that are not loaded | `LostSignalGameTest`, `SensorGameTest` |
+| A device with a mistake is switched off alone | `LostSignalGameTest`, `SignalEngineTest` |
+| Alarms for lost signals and missing devices start and end once, and walking away causes none | `TerminalGameTest` |
+| Chunks are saved if a program has changed its values, and only then | `ControllerGameTest` |
+| A plant with more devices than the list can show causes no false alarm | `TerminalGameTest` |
+| New requests of players are checked on the server | `TerminalGameTest` |
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 509 unit tests, 101 game tests |
+| Bugs seeded on purpose in copies of `core` | all 59 caught, after the fixes below |
+| Bugs seeded in the blocks, the menus and the packets, on real servers | all 75 caught, after the fixes below |
+| The same game tests without a seeded bug, on the same servers | all 23 rounds pass |
+| Real client, driven by a temporary script | 60 checks pass, after the fix below: the new setting, a cut cable, pausing, alarms, removing a device, 320 x 240 and 640 x 360 windows, English and Thai |
+| Save, quit to title, reload, both with a cut cable and with a running program | values, last signals and alarms are kept |
+| `runDatagen` run again | identical output |
+| Cost of the engine, of waiting machines and of saving | measured, see [the benchmark](docs/benchmarks/signal-engine.md#lost-signals-and-saving) |
+
+Problems found:
+
+- **The game crashed when a device disappeared from the list while a player looked at it.** The rows of the list
+  remembered their number, and a frame could be drawn after the shorter list had arrived but before the rows were
+  replaced. M007 had this mistake as well. Only the check in the real client found it, because the game tests have no
+  screen. That check now draws a frame at exactly this moment on every page. It is part of the temporary script, so no
+  test in the project covers it.
+- **The values of a program could get lost.** The controller took them as saved whenever Minecraft asked for its data, but
+  Minecraft also asks for `/data get block`, `/clone` and structure blocks. If the program did not change anything
+  afterwards, its chunk was never saved. Only reading the code again found this. The test does the same now.
+- With several controllers in one chunk, each save could cause another one without a reason.
+- **22 seeded bugs were not caught at first**, 6 in `core` and 16 in the blocks. Among other things, the tests did not
+  check that the strongest of several cables counts when others have no signal, that a saved fault keeps a program
+  stopped, that values are saved when only unloading gives a reason for it, that a machine in manual mode misses no
+  signal, or that a block tick which was saved with the chunk does not switch off a machine. All are covered now. In every
+  case the mod itself was right. One more seeded bug had no effect at all and was replaced by two that have one.
+- **Five of these gaps were hidden at first**, because tests failed for another reason. One game test builds a plant
+  of more than 1,000 devices, and creating or unloading it is too much work for one tick of the engine. For some ticks all
+  other signals in the test world were late, and tests that count ticks failed. It has a batch of its own now and
+  waits until its plant is unloaded. The mod did what [ADR 4](docs/adr/0004-signal-engine.md) says: overload delays signals
+  and does not change them.
+- `gradlew programBenchmark` did not run any more, because its typical program has inputs without a signal and now pauses.
+  It gets signals now.
 
 ## M007: what was built
 
@@ -287,17 +346,19 @@ The client script was a throwaway and is not in the repository.
 
 ## Known limitations
 
-- Programs cannot tell a missing signal from the value 0, until M008.
-- Variables, timers, counters, filters and PID controllers start again when the chunk of a controller is
-  loaded, until M008. A tank then needs some time to find its level again.
+- In worlds from before M008, a program with an input that nothing is connected to now pauses. Before, it read 0.
+- If several devices send on one channel, nobody notices when one of them fails, because the strongest signal counts.
+- A machine that is meant to have no signal still has a "No signal" alarm at a terminal. It cannot be switched off for
+  one device.
+- After a crash, programs continue with the values of the last save, like everything else in the world.
+- The screens have no automatic tests. They were checked by scripts that are not part of the project.
 - PID settings have to be found by trying. There is no automatic tuning. The graph of a terminal helps, but it
   shows only two minutes.
 - The integral of a PID program keeps growing while its pump is in manual mode, so the level swings after
   the return to automatic.
 - Whoever may build next to one terminal controls the whole plant. Protection mods are not asked for each device.
 - A device that is broken or moved by a piston loses its name, limits and manual signal.
-- Terminals give no alarm for a device that is missing or not loaded, until M008. Alarms cannot be confirmed, make
-  no sound and send no signal.
+- Alarms cannot be confirmed, make no sound and send no signal.
 - A terminal cannot show or change the values inside a program.
 - Minecraft draws Thai vowels and tone marks next to their letter instead of above it, as in the rest of the game.
 - When the server is overloaded, signals slow down but pumps do not, so a control loop can start to swing.
@@ -317,7 +378,6 @@ The client script was a throwaway and is not in the repository.
   about 100 times the median. The cause is not known.
 - A network of 100,000 cables needs 9 ticks after a change, and 97 ticks when it is loaded at once.
   All signals of the dimension wait during that time.
-- Feedback loops start again from 0 when their chunk is loaded, until M008 saves their state.
 - No client has joined a separate dedicated server yet. The game tests run in a dedicated-server
   environment, but the full test needs the Minecraft EULA to be accepted by the project owner.
 - The built JAR has not been tried in a normal launcher installation, only through Gradle.
@@ -326,11 +386,9 @@ The client script was a throwaway and is not in the repository.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
 
-## Before starting M008
+## Before starting M009
 
-- Decide what a machine does when its signal is missing: switch off, keep its last value, or a choice for each
-  device. Until now it reads 0, so a pump stops.
-- Decide which values survive a reload: only variables, timers and PID controllers of programs, or also the
-  signals in feedback loops.
-- Decide whether machines can break or wear out, or whether "fault" means only missing signals, stopped programs
-  and blocked pumps.
+- A dedicated server needs the Minecraft EULA to be accepted by the project owner. Without it, M009 can only test with
+  the game test server and with one client in its own world.
+- Decide how players are simulated: several clients on this computer without a login, or real players.
+- Decide how many players and which plant size the mod should support, so that there is something to measure against.

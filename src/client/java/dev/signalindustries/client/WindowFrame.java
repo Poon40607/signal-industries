@@ -7,6 +7,8 @@ final class WindowFrame {
     static final int TEXT_COLOR = 0xFF404040;
     static final int GOOD_COLOR = 0xFF1F6B2A;
     static final int BAD_COLOR = 0xFFA00000;
+    /** For something unusual that a player has to know, but that is not an error. */
+    static final int NOTICE_COLOR = 0xFF8A4B00;
 
     private WindowFrame() {
     }

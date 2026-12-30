@@ -60,7 +60,7 @@ class SignalEngineTest {
         engine.connect(cable[49], probe.port());
 
         steps(1);
-        assertSignal(0, cable[0], 0);
+        assertNoSignal(cable[0], 0);
         steps(1);
         assertSignal(1234, cable[0], 0);
         assertSignal(1234, cable[49], 0);
@@ -158,7 +158,7 @@ class SignalEngineTest {
         engine.removeCable(cable[1]);
         steps(1);
         assertSignal(500, cable[0], 0);
-        assertSignal(0, cable[2], 0);
+        assertNoSignal(cable[2], 0);
 
         SignalNode repair = engine.addCable();
         engine.connect(cable[0], repair);
@@ -179,7 +179,7 @@ class SignalEngineTest {
 
         engine.removeDevice(source.device);
         steps(1);
-        assertSignal(0, ring[4], 0);
+        assertNoSignal(ring[4], 0);
     }
 
     @Test
@@ -266,7 +266,7 @@ class SignalEngineTest {
 
         finishStep();
         assertSignal(300, cable[4], 0);
-        assertSignal(0, cable[5], 0);
+        assertNoSignal(cable[5], 0);
     }
 
     @Test
@@ -283,37 +283,113 @@ class SignalEngineTest {
     }
 
     @Test
-    void aFailingDeviceDoesNotCorruptTheEngine() {
-        boolean[] broken = {true};
-        boolean[] writes = {true};
-        SignalDevice faulty = engine.addDevice(ports -> {
-            if (writes[0]) {
+    void aDeviceWithAMistakeStopsAndTheOthersGoOn() {
+        int[] evaluations = {0};
+        List<String> errors = new ArrayList<>();
+        SignalDevice faulty = engine.addDevice(new DeviceLogic() {
+            @Override
+            public void evaluate(Ports ports) {
                 ports.write(0, new AnalogSignal(111));
+                evaluations[0]++;
+                if (evaluations[0] == 2) {
+                    throw new IllegalStateException("mistake");
+                }
             }
-            if (broken[0]) {
-                throw new IllegalStateException("sensor failure");
+
+            @Override
+            public void failed(RuntimeException error) {
+                errors.add(error.getMessage());
             }
         }, output(0));
         Source healthy = new Source(1, 222);
         SignalNode cable = engine.addCable();
         engine.connect(cable, faulty.port(0));
         engine.connect(cable, healthy.port());
+        steps(2);
+        assertSignal(111, cable, 0);
+
+        engine.wake(faulty);
+        steps(2);
+        assertEquals(List.of("mistake"), errors);
+        assertNoSignal(cable, 0);
+        assertSignal(222, cable, 1);
+
+        engine.wake(faulty);
+        steps(2);
+        assertEquals(2, evaluations[0]);
+        engine.removeDevice(faulty);
+        steps(1);
+    }
+
+    @Test
+    void anErrorThatNobodyHandlesReachesTheCallerAndLeavesTheEngineUsable() {
+        SignalNode cable = engine.addCable();
+        engine.connect(cable, engine.addDevice(ports -> {
+            throw new IllegalStateException("mistake");
+        }, output(0)).port(0));
+        engine.connect(cable, new Source(1, 222).port());
 
         assertThrows(IllegalStateException.class, () -> engine.tick(UNLIMITED));
         steps(2);
-        assertSignal(0, cable, 0);
+        assertNoSignal(cable, 0);
         assertSignal(222, cable, 1);
+    }
 
-        broken[0] = false;
-        writes[0] = false;
-        engine.wake(faulty);
+    @Test
+    void noSignalIsNotZero() {
+        SignalNode[] cable = cable(3);
+        List<String> seen = new ArrayList<>();
+        SignalDevice probe = engine.addDevice(
+            ports -> seen.add(ports.hasSignal(0) + " " + ports.read(0).value()), input(0));
+        engine.connect(cable[2], probe.port(0));
         steps(2);
-        assertSignal(0, cable, 0);
+        assertNoSignal(cable[0], 0);
 
-        writes[0] = true;
-        engine.wake(faulty);
+        Source source = new Source(0, 0);
+        engine.connect(source.port(), cable[0]);
         steps(2);
-        assertSignal(111, cable, 0);
+        assertSignal(0, cable[2], 0);
+        assertNoSignal(cable[2], 1);
+
+        engine.removeCable(cable[1]);
+        steps(1);
+        assertSignal(0, cable[0], 0);
+        assertNoSignal(cable[2], 0);
+        assertEquals(List.of("false 0", "true 0", "false 0"), seen);
+    }
+
+    @Test
+    void anOutputCanStopAndLeavesTheOthers() {
+        SignalNode cable = engine.addCable();
+        boolean[] sends = {false};
+        SignalDevice device = engine.addDevice(ports -> {
+            if (sends[0]) {
+                ports.write(0, new AnalogSignal(900));
+            } else {
+                ports.stop(0);
+            }
+        }, output(0));
+        Source weak = new Source(0, 100);
+        engine.connect(cable, device.port(0));
+        steps(2);
+        assertNoSignal(cable, 0);
+
+        sends[0] = true;
+        engine.wake(device);
+        steps(2);
+        assertSignal(900, cable, 0);
+
+        engine.connect(cable, weak.port());
+        sends[0] = false;
+        engine.wake(device);
+        steps(1);
+        assertSignal(900, cable, 0);
+        steps(1);
+        assertSignal(100, cable, 0);
+
+        engine.removeDevice(weak.device);
+        steps(1);
+        assertNoSignal(cable, 0);
     }
 
     @Test
@@ -411,6 +487,12 @@ class SignalEngineTest {
     }
 
     private static void assertSignal(int expected, SignalNode node, int channel) {
+        assertTrue(node.hasSignal(channel), "expected a signal");
         assertEquals(expected, node.signal(channel).value());
+    }
+
+    private static void assertNoSignal(SignalNode node, int channel) {
+        assertFalse(node.hasSignal(channel), "expected no signal");
+        assertEquals(0, node.signal(channel).value());
     }
 }

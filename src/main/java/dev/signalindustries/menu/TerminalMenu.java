@@ -5,6 +5,7 @@ import dev.signalindustries.core.scada.AlarmLimits;
 import dev.signalindustries.core.scada.Reading;
 import dev.signalindustries.core.scada.Trend;
 import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.core.signal.LossReaction;
 import dev.signalindustries.network.ManualSignalPayload;
 import dev.signalindustries.network.TerminalUpdatePayload;
 import dev.signalindustries.network.TerminalUpdatePayload.Alarms;
@@ -31,7 +32,6 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -50,6 +50,8 @@ public final class TerminalMenu extends AbstractContainerMenu {
         INVALID,
         /** The device is not connected with this terminal, at least not any more. */
         NOT_CONNECTED,
+        /** The terminal cannot forget a device that is connected. */
+        CONNECTED,
         DASHBOARD_FULL,
         TOO_FAST
     }
@@ -154,6 +156,12 @@ public final class TerminalMenu extends AbstractContainerMenu {
             .filter(i -> plant.devices().get(i).pos() == device).findFirst().orElse(-1);
     }
 
+    /** Whether the terminal can find this device. The others in the list are missing. On the client. */
+    public boolean isConnected(long device) {
+        int index = indexOf(device);
+        return index >= 0 && index < plant.connected();
+    }
+
     public Reading reading(long device) {
         int index = indexOf(device);
         return index < 0 ? Reading.MISSING : readings.get(index);
@@ -212,15 +220,16 @@ public final class TerminalMenu extends AbstractContainerMenu {
         List<Long> dashboard = terminal.dashboard();
         List<Device> devices = new ArrayList<>();
         terminal.devices().forEach(device -> devices.add(describe(signals, device)));
-        dashboard.stream().filter(device -> !terminal.isConnected(device))
-            .forEach(device -> devices.add(describe(signals, device)));
-        return new Plant(terminal.isSearching(), terminal.isIncomplete(), devices, dashboard);
+        terminal.missingDevices().forEach(device -> devices.add(describe(signals, device)));
+        return new Plant(terminal.isSearching(), terminal.isIncomplete(), devices, terminal.devices().size(), dashboard);
     }
 
     private Device describe(LevelSignals signals, long device) {
-        BlockState type = signals.part(device) instanceof ObservedPart part ? part.type() : Blocks.AIR.defaultBlockState();
         DeviceSettings settings = signals.settings(device);
-        return new Device(device, type, settings.name(), settings.limits().low(), settings.limits().high());
+        boolean exists = signals.part(device) instanceof ObservedPart;
+        BlockState type = signals.part(device) instanceof ObservedPart part ? part.type() : terminal.lastType(device);
+        return new Device(device, type, exists ? settings.name() : terminal.lastName(device),
+            settings.limits().low(), settings.limits().high(), settings.lossReaction());
     }
 
     private List<Change> updateReadings() {
@@ -239,7 +248,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
     }
 
     /** Handles a request from the player who has this menu open. The caller has checked the player. */
-    public void configure(long device, String name, int low, int high, boolean onDashboard) {
+    public void configure(long device, String name, int low, int high, LossReaction lossReaction, boolean onDashboard) {
         if (!AlarmLimits.areValid(low, high)) {
             reply(Reply.INVALID);
             return;
@@ -247,13 +256,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
         LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
         boolean wasOnDashboard = terminal.dashboard().contains(device);
         if (!terminal.isConnected(device) || !(signals.part(device) instanceof ObservedPart)) {
-            // The only thing that a player can do with it.
-            if (wasOnDashboard && !onDashboard) {
-                terminal.setOnDashboard(device, false);
-                reply(Reply.ACCEPTED);
-            } else {
-                reply(Reply.NOT_CONNECTED);
-            }
+            reply(Reply.NOT_CONNECTED);
             return;
         }
         if (onDashboard && !wasOnDashboard && terminal.dashboard().size() == TerminalBlockEntity.MAX_DASHBOARD_SIZE) {
@@ -262,8 +265,21 @@ public final class TerminalMenu extends AbstractContainerMenu {
         }
         terminal.setOnDashboard(device, onDashboard);
         signals.configure(device,
-            new DeviceSettings(name, new AlarmLimits(low, high), signals.settings(device).manualSignal()));
+            new DeviceSettings(name, new AlarmLimits(low, high), lossReaction, signals.settings(device).manualSignal()));
         reply(Reply.ACCEPTED);
+    }
+
+    /** Handles a request from the player who has this menu open. The caller has checked the player. */
+    public void forget(long device) {
+        if (terminal.isConnected(device)) {
+            reply(Reply.CONNECTED);
+        } else if (!terminal.missingDevices().contains(device)) {
+            // Someone else was faster.
+            reply(Reply.NOT_CONNECTED);
+        } else {
+            terminal.forget(device);
+            reply(Reply.ACCEPTED);
+        }
     }
 
     /**

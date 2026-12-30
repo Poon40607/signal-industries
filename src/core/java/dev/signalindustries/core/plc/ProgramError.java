@@ -27,6 +27,8 @@ public record ProgramError(Kind kind, int line, int column, List<String> details
         VALUE_EXPECTED,
         COLOR_EXPECTED,
         FIRST_VALUE_EXPECTED,
+        /** After "missing". */
+        INPUT_EXPECTED,
         DURATION_EXPECTED,
         /** The duration is not a whole number of ticks, or out of range. */
         DURATION_INVALID,
@@ -59,7 +61,12 @@ public record ProgramError(Kind kind, int line, int column, List<String> details
         /** Only while the program runs. */
         DIVISION_BY_ZERO,
         /** Only while the program runs. */
-        RESULT_TOO_LARGE
+        RESULT_TOO_LARGE;
+
+        /** Whether a program can have this problem while it runs. */
+        public boolean isFault() {
+            return this == DIVISION_BY_ZERO || this == RESULT_TOO_LARGE;
+        }
     }
 
     public ProgramError {

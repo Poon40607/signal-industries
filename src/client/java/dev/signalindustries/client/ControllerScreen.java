@@ -2,6 +2,7 @@ package dev.signalindustries.client;
 
 import static dev.signalindustries.client.WindowFrame.BAD_COLOR;
 import static dev.signalindustries.client.WindowFrame.GOOD_COLOR;
+import static dev.signalindustries.client.WindowFrame.NOTICE_COLOR;
 import static dev.signalindustries.client.WindowFrame.TEXT_COLOR;
 
 import dev.signalindustries.block.ControllerBlockEntity;
@@ -21,6 +22,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.DyeColor;
@@ -51,6 +53,9 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     /** The text that the controller has, as far as this client knows. */
     private String applied;
     private int appliedRevision;
+    /** Null if that text is empty or has a mistake. */
+    @Nullable
+    private Program appliedProgram;
     /** The inputs and outputs of the applied program. */
     private List<Program.Connection> connections;
 
@@ -119,11 +124,12 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     private void setApplied(String source, int revision) {
         applied = source;
         appliedRevision = revision;
+        appliedProgram = null;
         connections = new ArrayList<>();
         try {
-            Program program = Program.compile(source);
-            connections.addAll(program.inputs());
-            connections.addAll(program.outputs());
+            appliedProgram = Program.compile(source);
+            connections.addAll(appliedProgram.inputs());
+            connections.addAll(appliedProgram.outputs());
         } catch (ProgramException e) {
             // Such a program does not run, so it has no signals.
         }
@@ -200,7 +206,7 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         int y = 20;
         for (Program.Connection connection : connections) {
             WindowFrame.drawChannel(graphics, left, y, DyeColor.byId(connection.channel()).getTextureDiffuseColor());
-            String value = String.valueOf(menu.signal(connection.channel()));
+            String value = menu.hasSignal(connection.channel()) ? String.valueOf(menu.signal(connection.channel())) : "–";
             int valueLeft = right - font.width(value);
             graphics.drawString(font, value, valueLeft, y, TEXT_COLOR, false);
             graphics.drawString(font, font.plainSubstrByWidth(connection.name(), valueLeft - left - 13), left + 10, y,
@@ -216,8 +222,7 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         if (mouseY >= topPos + 20 && row < connections.size()
                 && mouseX >= leftPos + imageWidth - MARGIN - SIGNALS_WIDTH && mouseX < leftPos + imageWidth - MARGIN) {
             Program.Connection connection = connections.get(row);
-            Component color = Component.translatable("color.minecraft." + Channels.NAMES.get(connection.channel()));
-            graphics.renderTooltip(font, text("connection", connection.name(), color), mouseX, mouseY);
+            graphics.renderTooltip(font, text("connection", connection.name(), colorName(connection)), mouseX, mouseY);
         }
     }
 
@@ -238,7 +243,25 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
             return text("changed");
         }
         return menu.fault().map(fault -> (Component) text("fault", describe(fault)))
-            .orElseGet(() -> text("status." + menu.status().getSerializedName()));
+            .orElseGet(() -> text("status." + menu.status().getSerializedName(), missingChannels()));
+    }
+
+    /** The colors for which the program waits. */
+    private Component missingChannels() {
+        List<Component> colors = new ArrayList<>();
+        if (appliedProgram != null) {
+            List<Program.Connection> inputs = appliedProgram.inputs();
+            for (int i = 0; i < inputs.size(); i++) {
+                if (appliedProgram.needs(i) && !menu.hasSignal(inputs.get(i).channel())) {
+                    colors.add(colorName(inputs.get(i)));
+                }
+            }
+        }
+        return ComponentUtils.formatList(colors, Component.literal(", "));
+    }
+
+    private static Component colorName(Program.Connection connection) {
+        return Component.translatable("color.minecraft." + Channels.NAMES.get(connection.channel()));
     }
 
     private int messageColor() {
@@ -252,6 +275,7 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
             case EMPTY -> TEXT_COLOR;
             case RUNNING -> GOOD_COLOR;
             case STOPPED -> BAD_COLOR;
+            case WAITING -> NOTICE_COLOR;
         };
     }
 

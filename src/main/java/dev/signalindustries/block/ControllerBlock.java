@@ -41,7 +41,9 @@ public final class ControllerBlock extends Block implements SignalBlock, EntityB
         EMPTY,
         RUNNING,
         /** The program has a mistake, or a fault has stopped it. */
-        STOPPED;
+        STOPPED,
+        /** The program is paused, because it has lost an input. */
+        WAITING;
 
         @Override
         public String getSerializedName() {

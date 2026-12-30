@@ -5,15 +5,18 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Simulates signals on a graph of cables and devices.
  *
  * <p>Connected nodes form a network. On each of its {@value #CHANNELS} channels, a network carries
- * the strongest value that any output drives, or 0. The simulation advances in steps: devices read
- * the values of the current step, and what they write takes effect in the next one. Every pass
- * through a device therefore takes exactly one step. That defines feedback loops, and it makes the
- * result independent of the order in which devices run.
+ * the strongest value that any output drives. Without such an output it has no signal, which is not the
+ * same as the value 0. Inside this package, null stands for no signal.
+ *
+ * <p>The simulation advances in steps: devices read the values of the current step, and what they
+ * write takes effect in the next one. Every pass through a device therefore takes exactly one step.
+ * That defines feedback loops, and it makes the result independent of the order in which devices run.
  *
  * <p>{@link #tick} limits the work done per call. A step that exceeds the limit continues in the
  * next call, so overload slows the simulation down without changing its results. Edits made during
@@ -42,7 +45,7 @@ public final class SignalEngine {
     private final Deque<SignalNetwork.Channel> unresolved = new ArrayDeque<>();
     /** Progress in the first unresolved channel, which is visited twice, and the strongest value so far. */
     private int groupCursor;
-    private AnalogSignal strongest = AnalogSignal.ZERO;
+    private AnalogSignal strongest;
 
     /** Devices to evaluate in the current step. */
     private LinkedHashSet<SignalDevice> ready = new LinkedHashSet<>();
@@ -225,7 +228,7 @@ public final class SignalEngine {
     private int applyNextOutput() {
         Port port = writtenOutputs.remove();
         port.value = port.staged;
-        port.staged = null;
+        port.dropWritten();
         if (port.fragment != null) {
             if (port.group.outputs.size() == 1) {
                 setStrongest(port.group, port.value);
@@ -237,7 +240,7 @@ public final class SignalEngine {
     }
 
     private void setStrongest(PortGroup group, AnalogSignal value) {
-        if (!group.strongest.equals(value)) {
+        if (!Objects.equals(group.strongest, value)) {
             group.strongest = value;
             resolveLater(group.networkChannel);
         }
@@ -247,9 +250,9 @@ public final class SignalEngine {
     private int combineNextGroup() {
         PortGroup group = uncombined.remove();
         group.queued = false;
-        AnalogSignal value = AnalogSignal.ZERO;
+        AnalogSignal value = null;
         for (Port output : group.outputs) {
-            value = value.max(output.value);
+            value = stronger(value, output.value);
         }
         setStrongest(group, value);
         return 1 + group.outputs.size();
@@ -261,7 +264,7 @@ public final class SignalEngine {
         int groups = channel.groups.size();
         int work = 0;
         for (; groupCursor < groups && work < maxWork; groupCursor++, work++) {
-            strongest = strongest.max(channel.groups.get(groupCursor).strongest);
+            strongest = stronger(strongest, channel.groups.get(groupCursor).strongest);
         }
         for (; groupCursor >= groups && groupCursor < 2 * groups && work < maxWork; groupCursor++) {
             work += 1 + deliver(channel.groups.get(groupCursor - groups), strongest);
@@ -271,19 +274,25 @@ public final class SignalEngine {
             channel.queued = false;
             unresolved.remove();
             groupCursor = 0;
-            strongest = AnalogSignal.ZERO;
+            strongest = null;
         }
         return work;
     }
 
+    /** No signal is weaker than the value 0. */
+    private static AnalogSignal stronger(AnalogSignal a, AnalogSignal b) {
+        return a == null ? b : b == null ? a : a.max(b);
+    }
+
     /** Returns the number of ports visited. */
     private int deliver(PortGroup group, AnalogSignal value) {
-        if (value.equals(group.delivered)) {
+        if (group.hasDelivered && Objects.equals(group.delivered, value)) {
             return 0;
         }
+        group.hasDelivered = true;
         group.delivered = value;
         for (Port input : group.inputs) {
-            if (!input.value.equals(value)) {
+            if (!Objects.equals(input.value, value)) {
                 input.value = value;
                 ready.add(input.device);
             }
@@ -293,22 +302,32 @@ public final class SignalEngine {
 
     private int evaluateNextDevice() {
         SignalDevice device = ready.removeFirst();
-        if (device.removed) {
+        if (device.removed || device.failed) {
             return 1;
         }
+        RuntimeException failure = null;
         try {
             device.logic.evaluate(device.access);
-        } catch (RuntimeException | Error e) {
+        } catch (RuntimeException e) {
+            failure = e;
+            device.failed = true;
+            device.ports.forEach(Port::stop);
+        } catch (Error e) {
             // Drop partial results, so that the engine stays usable if the caller handles this.
-            device.ports.forEach(port -> port.staged = null);
+            device.ports.forEach(Port::dropWritten);
             throw e;
         }
         for (Port port : device.ports) {
-            if (port.value.equals(port.staged)) {
-                port.staged = null;
-            } else if (port.staged != null) {
-                writtenOutputs.add(port);
+            if (port.written) {
+                if (Objects.equals(port.value, port.staged)) {
+                    port.dropWritten();
+                } else {
+                    writtenOutputs.add(port);
+                }
             }
+        }
+        if (failure != null) {
+            device.logic.failed(failure);
         }
         return 1 + device.ports.size() + device.logic.work();
     }

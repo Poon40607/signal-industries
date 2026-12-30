@@ -35,6 +35,12 @@ final class TestWorld {
         helper.assertValueEqual(signal(helper, helper.absolutePos(pos)), expected, "signal at " + pos);
     }
 
+    /** Nobody sends anything on this channel, not even 0. */
+    static void assertNoSignal(GameTestHelper helper, BlockPos pos, DyeColor channel) {
+        helper.assertFalse(LevelSignals.of(helper.getLevel()).part(helper.absolutePos(pos)).node(Direction.UP)
+            .hasSignal(channel.getId()), "there is a " + channel + " signal at " + pos);
+    }
+
     /** The exact 16-bit signal on the white channel at the top side of a signal block. Takes an absolute position. */
     static int signal(GameTestHelper helper, BlockPos pos) {
         assertLoaded(helper, pos, true);

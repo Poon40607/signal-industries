@@ -55,8 +55,10 @@ public final class ControllerMenu extends AbstractContainerMenu {
     private static final int FAULT = 3;
     private static final int FAULT_LINE = 4;
     private static final int FAULT_COLUMN = 5;
+    /** One bit for each channel that has no signal. */
+    private static final int SILENT_CHANNELS = 6;
     /** One value for each channel. */
-    private static final int SIGNALS = 6;
+    private static final int SIGNALS = 7;
     private static final int DATA_COUNT = SIGNALS + Channels.NAMES.size();
 
     /** Null on the client. */
@@ -124,6 +126,11 @@ public final class ControllerMenu extends AbstractContainerMenu {
         return data.get(SIGNALS + channel) & 0xFFFF;
     }
 
+    /** False if the input on this channel is lost, or if the controller does not send its outputs. */
+    public boolean hasSignal(int channel) {
+        return (data.get(SILENT_CHANNELS) >> channel & 1) == 0;
+    }
+
     /**
      * Handles a new program from the player who has this menu open. The caller has checked the player.
      */
@@ -185,8 +192,24 @@ public final class ControllerMenu extends AbstractContainerMenu {
                 case FAULT -> fault.map(error -> error.kind().ordinal() + 1).orElse(0);
                 case FAULT_LINE -> fault.map(ProgramError::line).orElse(0);
                 case FAULT_COLUMN -> fault.map(ProgramError::column).orElse(0);
+                case SILENT_CHANNELS -> silentChannels();
                 default -> signalOn(index - SIGNALS);
             };
+        }
+
+        private int silentChannels() {
+            ProgramRun run = controller.run();
+            int channels = 0;
+            if (run != null) {
+                List<Program.Connection> inputs = run.program().inputs();
+                for (int i = 0; i < inputs.size(); i++) {
+                    channels |= run.isLost(i) ? 1 << inputs.get(i).channel() : 0;
+                }
+                for (Program.Connection output : run.program().outputs()) {
+                    channels |= run.isSending() ? 0 : 1 << output.channel();
+                }
+            }
+            return channels;
         }
 
         private int signalOn(int channel) {

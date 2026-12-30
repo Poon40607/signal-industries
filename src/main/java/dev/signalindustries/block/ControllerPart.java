@@ -1,8 +1,8 @@
 package dev.signalindustries.block;
 
+import dev.signalindustries.SignalIndustries;
 import dev.signalindustries.core.network.SignalEngine;
 import dev.signalindustries.core.plc.ProgramDevice;
-import dev.signalindustries.core.plc.ProgramRun;
 import dev.signalindustries.core.scada.Status;
 import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.registry.ModBlocks;
@@ -28,6 +28,7 @@ final class ControllerPart extends SideCables implements ObservedPart {
     private ControllerBlockEntity controller;
     @Nullable
     private ProgramDevice device;
+    private boolean failed;
 
     ControllerPart(SignalEngine engine, ServerLevel level, BlockPos pos) {
         super(engine, pos, ModBlocks.PROGRAMMABLE_CONTROLLER);
@@ -36,21 +37,21 @@ final class ControllerPart extends SideCables implements ObservedPart {
         this.pos = pos;
     }
 
-    /** Stops the current program. Starts the one of this controller, if there is one, with fresh variables. */
+    /** Stops the current program and runs the one of this controller, if there is one. */
     void start(ControllerBlockEntity controller) {
         this.controller = controller;
+        failed = false;
         if (device != null) {
             device.remove();
         }
-        device = controller.program() == null ? null
-            : new ProgramDevice(engine, LevelSignals.region(pos), cables(), controller.program(), this::updateLamp);
+        device = controller.run() == null ? null : new ProgramDevice(engine, LevelSignals.region(pos), cables(),
+            controller.run(), this::updateLamp, this::fail);
         updateLamp();
     }
 
-    /** The program with its current values, or null if none is running. */
-    @Nullable
-    ProgramRun run() {
-        return device == null ? null : device.run();
+    private void fail(RuntimeException error) {
+        failed = true;
+        SignalIndustries.LOGGER.error("The controller at {} has failed and is switched off", pos, error);
     }
 
     /** The engine must not change blocks, so a block tick does it. */
@@ -77,6 +78,9 @@ final class ControllerPart extends SideCables implements ObservedPart {
 
     @Override
     public Status status() {
+        if (failed) {
+            return Status.FAILED;
+        }
         if (controller == null) {
             return Status.NO_PROGRAM;
         }
@@ -84,6 +88,7 @@ final class ControllerPart extends SideCables implements ObservedPart {
             case EMPTY -> Status.NO_PROGRAM;
             case RUNNING -> Status.RUNNING;
             case STOPPED -> Status.STOPPED;
+            case WAITING -> Status.WAITING;
         };
     }
 
@@ -92,6 +97,11 @@ final class ControllerPart extends SideCables implements ObservedPart {
         if (chunk.getBlockEntity(pos) instanceof ControllerBlockEntity loaded) {
             start(loaded);
         }
+    }
+
+    @Override
+    public boolean takeChanges() {
+        return controller != null && controller.takeChanges();
     }
 
     @Override

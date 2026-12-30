@@ -88,7 +88,8 @@ load. Minecraft also decides in which tick a chunk is loaded, and that differs b
 - No network is saved. After loading, networks are found again from the blocks, in any chunk order.
 - A redstone output keeps its saved level for up to 20 of its block ticks until signals arrive
   ([ADR 5](0005-signal-blocks.md)).
-- Feedback loops lose their state: devices write 0 until they run again. Saving it belongs to M008.
+- Feedback loops lose their state: devices write 0 until they run again. Since M008 the
+  controllers in them save their outputs, see [ADR 13](0013-saved-programs.md).
 
 ## Alternatives
 

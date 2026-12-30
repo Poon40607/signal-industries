@@ -35,10 +35,20 @@ final class Parser {
     /** Half a second. The sensors measure as often. */
     private static final int DEFAULT_PID_INTERVAL = 10;
 
-    private enum SymbolKind { INPUT, OUTPUT, NUMBER, SWITCH, TIMER, COUNTER, FILTER, PID }
+    enum SymbolKind {
+        INPUT, OUTPUT, NUMBER, SWITCH, TIMER, COUNTER, FILTER, PID;
+
+        boolean isSwitch() {
+            return this == SWITCH || this == TIMER;
+        }
+    }
 
     /** @param slot in {@link #numbers} or {@link #switches}, depending on the kind */
-    private record Symbol(SymbolKind kind, int slot) {
+    record Symbol(SymbolKind kind, int slot) {
+    }
+
+    /** @param duration of a timer, or the interval of a PID controller, in scans */
+    record Timed(String name, int duration) {
     }
 
     private final List<Token> tokens;
@@ -47,15 +57,17 @@ final class Parser {
     private int depth;
     private int openIfs;
 
-    private final Map<String, Symbol> symbols = new HashMap<>();
+    final Map<String, Symbol> symbols = new HashMap<>();
     final List<Program.Connection> inputs = new ArrayList<>();
     final List<Program.Connection> outputs = new ArrayList<>();
     /** The first values of the slots. */
     final List<Double> numbers = new ArrayList<>();
     final List<Boolean> switches = new ArrayList<>();
-    int timers;
-    int counters;
-    int pids;
+    final List<Timed> timers = new ArrayList<>();
+    final List<String> counters = new ArrayList<>();
+    final List<Timed> pids = new ArrayList<>();
+    /** The inputs that the program checks with "missing". Indexes in {@link #inputs}. */
+    final Set<Integer> checkedInputs = new HashSet<>();
 
     Parser(List<Token> tokens) {
         this.tokens = tokens;
@@ -158,7 +170,8 @@ final class Parser {
         OfSwitch condition = condition();
         expect("for");
         int duration = duration();
-        return new Statement.Timer(timers++, declareSwitch(name, SymbolKind.TIMER, false), condition, duration);
+        timers.add(new Timed(name.text(), duration));
+        return new Statement.Timer(timers.size() - 1, declareSwitch(name, SymbolKind.TIMER, false), condition, duration);
     }
 
     private Statement counter(Token first) throws ProgramException {
@@ -166,7 +179,8 @@ final class Parser {
         OfSwitch condition = condition();
         expect("reset");
         OfSwitch reset = condition();
-        return new Statement.Counter(counters++, declareNumber(name, SymbolKind.COUNTER, 0), condition, reset);
+        counters.add(name.text());
+        return new Statement.Counter(counters.size() - 1, declareNumber(name, SymbolKind.COUNTER, 0), condition, reset);
     }
 
     private Statement filter(Token first) throws ProgramException {
@@ -213,7 +227,8 @@ final class Parser {
                 }
             }
         }
-        return new Statement.Pid(pids++, declareNumber(name, SymbolKind.PID, 0), value, target, gain,
+        pids.add(new Timed(name.text(), interval));
+        return new Statement.Pid(pids.size() - 1, declareNumber(name, SymbolKind.PID, 0), value, target, gain,
             integral, derivative, lower, upper, interval, reset, name);
     }
 
@@ -413,12 +428,28 @@ final class Parser {
         if (token.kind() != Token.Kind.WORD || RESERVED.contains(token.text())) {
             throw new ProgramException(Kind.VALUE_EXPECTED, token);
         }
+        // Not a reserved word either, see laterStatement.
+        if (token.is("missing") && !symbols.containsKey(token.text())) {
+            return missing();
+        }
         Symbol symbol = lookUp(token);
         return switch (symbol.kind) {
             case INPUT, OUTPUT -> new Expression.Signal(symbol.slot);
             case NUMBER, COUNTER, FILTER, PID -> new Expression.NumberVariable(symbol.slot);
             case SWITCH, TIMER -> new Expression.SwitchVariable(symbol.slot);
         };
+    }
+
+    /** Reads the input after the word "missing". */
+    private OfSwitch missing() throws ProgramException {
+        Token name = advance();
+        for (int i = 0; i < inputs.size(); i++) {
+            if (name.kind() == Token.Kind.WORD && inputs.get(i).name().equals(name.text())) {
+                checkedInputs.add(i);
+                return new Expression.Missing(i);
+            }
+        }
+        throw new ProgramException(Kind.INPUT_EXPECTED, name);
     }
 
     private static boolean canBeSwitch(Expression expression) {

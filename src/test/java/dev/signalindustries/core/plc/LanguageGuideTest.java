@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.signalindustries.core.signal.AnalogSignal;
+import dev.signalindustries.core.signal.ReceivedSignal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,7 +24,7 @@ class LanguageGuideTest {
     LanguageGuideTest() throws IOException, ProgramException {
         String guide = Files.readString(Path.of("docs/plc-language.md"));
         List<String> sources = EXAMPLE.matcher(guide).results().map((MatchResult match) -> match.group(1)).toList();
-        assertEquals(6, sources.size());
+        assertEquals(7, sources.size());
         examples = new ArrayList<>();
         for (String source : sources) {
             examples.add(Program.compile(source).start());
@@ -45,8 +46,24 @@ class LanguageGuideTest {
     }
 
     @Test
-    void blinksOncePerSecond() {
+    void switchesOnALampWhenTheLevelIsMissing() {
         ProgramRun run = examples.get(2);
+        assertEquals(65_535, output(run, 0, 30_000), "pump");
+        for (int tick = 0; tick < ReceivedSignal.TIMEOUT; tick++) {
+            run.scan(input -> null);
+            assertEquals(65_535, run.output(0).value(), "pump after " + tick + " ticks without a signal");
+        }
+        run.scan(input -> null);
+        assertTrue(run.isSending(), "the program has paused");
+        assertEquals(0, run.output(0).value(), "pump without a signal");
+        assertEquals(65_535, run.output(1).value(), "alarm without a signal");
+        assertEquals(65_535, output(run, 0, 30_000), "pump with the signal again");
+        assertEquals(0, output(run, 1, 30_000), "alarm with the signal again");
+    }
+
+    @Test
+    void blinksOncePerSecond() {
+        ProgramRun run = examples.get(3);
         for (int tick = 1; tick <= 60; tick++) {
             assertEquals(tick % 20 < 10 ? 65_535 : 0, output(run, 0), "tick " + tick);
         }
@@ -54,7 +71,7 @@ class LanguageGuideTest {
 
     @Test
     void aButtonSwitchesOnAndOff() {
-        ProgramRun run = examples.get(3);
+        ProgramRun run = examples.get(4);
         assertEquals(65_535, output(run, 0, 65_535));
         assertEquals(65_535, output(run, 0, 65_535));
         assertEquals(65_535, output(run, 0, 0));
@@ -64,7 +81,7 @@ class LanguageGuideTest {
 
     @Test
     void raisesAnAlarmWhenThePumpRunsForTooLong() {
-        ProgramRun run = examples.get(4);
+        ProgramRun run = examples.get(5);
         int ticks = 0;
         while (output(run, 1, 1000, 0) == 0) {
             ticks++;
@@ -79,7 +96,7 @@ class LanguageGuideTest {
 
     @Test
     void holdsTheWantedLevelWhileTheSwitchIsOn() {
-        ProgramRun run = examples.get(5);
+        ProgramRun run = examples.get(6);
         assertEquals(0, output(run, 0, 0, 25_000, 0));
         assertEquals(25_000, levelAfterFourMinutes(run, 25_000, 65_535), 50);
         assertTrue(output(run, 0, 25_000, 25_000, 65_535) > 0);
