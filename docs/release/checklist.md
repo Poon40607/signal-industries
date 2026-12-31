@@ -5,7 +5,7 @@ website, or a decision.
 
 ## 1. Try the JAR in the normal launcher
 
-Everything so far was started by Gradle. This checks what players really do. It takes about 20 minutes.
+So far, the JAR was started by Gradle and once by hand with plain Java. This checks what players really do. It takes about 20 minutes.
 
 1. Install [Fabric Loader](https://fabricmc.net/use/installer/) 0.20.1 or newer for Minecraft 1.21.1.
 2. Put these two files into the `mods` folder of a **new** game directory, not that of a world you care about:

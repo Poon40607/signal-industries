@@ -487,8 +487,9 @@ The client script was a throwaway and is not in the repository.
   computer busy, 99 of 100 ticks took up to 14.4 ms, and the longest one 93 ms.
 - A network of 100,000 cables needs about 5 ticks after a change, and about 50 when it is loaded at once. These numbers are
   calculated from the measurement with the old limit. All signals of the dimension wait during that time.
-- The built JAR runs in a client and a server without the development environment, but both are started by Gradle. It has
-  not been tried in the Minecraft launcher.
+- The built JAR runs in a client and a server without the development environment. It was also started once without Gradle, with plain
+  Java and a normal `mods` folder, and opened a survival world. It has not been tried in the Minecraft launcher, which is not installed on
+  the development machine.
 - The metadata has no link where players can report problems, because there is no page yet.
 - There is no CI.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
