@@ -61,6 +61,12 @@ final class TestWorld {
         return LevelSignals.of(helper.getLevel()).part(pos).node(Direction.UP).signal(DyeColor.WHITE.getId()).value();
     }
 
+    /**
+     * The timeout of tests that wait for {@linkplain #remoteChunk remote chunks}. Test servers tick as fast as they can, sometimes
+     * thousands of times per second, but a busy computer needs seconds to load a chunk.
+     */
+    static final int LOADING_TIMEOUT = 20_000;
+
     /** A chunk that no other test keeps loaded. Every test needs its own distance. */
     static ChunkPos remoteChunk(GameTestHelper helper, int distance) {
         ChunkPos here = new ChunkPos(helper.absolutePos(BlockPos.ZERO));

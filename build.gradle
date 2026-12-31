@@ -83,6 +83,10 @@ processResources {
 
 jar {
     from sourceSets.core.output
+    from('LICENSE') {
+        // Every mod in the same folder of a launcher could have a file with this name.
+        rename { 'LICENSE_signal-industries' }
+    }
 }
 
 sourcesJar {

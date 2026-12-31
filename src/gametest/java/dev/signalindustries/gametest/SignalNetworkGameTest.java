@@ -271,7 +271,7 @@ public final class SignalNetworkGameTest implements FabricGameTest {
         helper.succeed();
     }
 
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1200)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void reloadingAChunkKeepsTheSignalWithoutFlicker(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 1000);
@@ -299,7 +299,7 @@ public final class SignalNetworkGameTest implements FabricGameTest {
     }
 
     /** A long line spans chunks that load at different times. */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1200)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void outputsKeepTheirLevelUntilALaterSourceLoads(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 3000);
@@ -326,7 +326,7 @@ public final class SignalNetworkGameTest implements FabricGameTest {
             .thenSucceed();
     }
 
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 4000)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void networksAcrossChunksFollowLoadingWithoutCausingIt(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos near = remoteChunk(helper, 2000);

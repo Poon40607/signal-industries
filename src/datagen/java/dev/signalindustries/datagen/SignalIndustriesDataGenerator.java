@@ -11,5 +11,6 @@ public final class SignalIndustriesDataGenerator implements DataGeneratorEntrypo
         pack.addProvider(ModelGenerator::new);
         pack.addProvider(BlockLootGenerator::new);
         pack.addProvider(BlockTagGenerator::new);
+        pack.addProvider(RecipeGenerator::new);
     }
 }

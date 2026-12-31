@@ -1,4 +1,4 @@
-"""Draws the block textures. Usage: python tools/generate_textures.py
+"""Draws the block textures and the icon of the mod. Usage: python tools/generate_textures.py
 
 Only the Python standard library is needed. The PNGs are committed, so this has to be
 run only when the artwork changes.
@@ -7,8 +7,11 @@ from pathlib import Path
 import struct
 import zlib
 
-OUT = Path(__file__).absolute().parent.parent / "src/main/resources/assets/signal_industries/textures/block"
+ASSETS = Path(__file__).absolute().parent.parent / "src/main/resources/assets/signal_industries"
+OUT = ASSETS / "textures/block"
 SIZE = 16
+# Launchers and websites show the icon larger than a block, and would blur it otherwise.
+ICON_SCALE = 16
 
 # Base, highlight and shadow of a device casing
 STEEL = ((0x5B, 0x64, 0x70), (0x82, 0x8D, 0x9A), (0x3A, 0x41, 0x4A))
@@ -156,6 +159,10 @@ def channel_marker():
     return [[(0xF4, 0xF4, 0xF4)] * SIZE for _ in range(SIZE)]
 
 
+def enlarge(pixels, scale):
+    return [[pixel for pixel in row for _ in range(scale)] for row in pixels for _ in range(scale)]
+
+
 def png(pixels):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -164,7 +171,7 @@ def png(pixels):
     if has_alpha:
         pixels = [[pixel if len(pixel) == 4 else (*pixel, 0xFF) for pixel in row] for row in pixels]
     raw = b"".join(b"\0" + bytes(channel for pixel in row for channel in pixel) for row in pixels)
-    header = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6 if has_alpha else 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", len(pixels[0]), len(pixels), 8, 6 if has_alpha else 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
@@ -203,6 +210,7 @@ def main():
             textures[f"{block}_side_{level}"] = side(metal, level)
     for name, pixels in textures.items():
         (OUT / f"{name}.png").write_bytes(png(pixels))
+    (ASSETS / "icon.png").write_bytes(png(enlarge(textures["scada_terminal_front"], ICON_SCALE)))
 
 
 if __name__ == "__main__":

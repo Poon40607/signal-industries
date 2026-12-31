@@ -289,7 +289,7 @@ public final class WaterGameTest implements FabricGameTest {
         helper.succeed();
     }
 
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 2400)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void pumpingContinuesAfterReloadingTheChunk(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 5000);

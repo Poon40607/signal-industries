@@ -4,7 +4,11 @@
   "version": "${version}",
   "name": "Signal Industries",
   "description": "Programmable industrial automation built on 16-bit analog signals.",
-  "license": "All-Rights-Reserved",
+  "authors": [
+    "Poonyaphat"
+  ],
+  "license": "MIT",
+  "icon": "assets/signal_industries/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [

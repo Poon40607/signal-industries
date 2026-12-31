@@ -116,7 +116,7 @@ public final class SensorGameTest implements FabricGameTest {
             .thenSucceed();
     }
 
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1200)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void reloadedSensorsContinueWithoutADropout(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 4000);

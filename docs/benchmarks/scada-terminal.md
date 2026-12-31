@@ -29,6 +29,8 @@ somewhere in the dimension, and at most every 2 seconds.
 | Every 10 ticks, nothing changed | 7 bytes | 7 bytes |
 | Every 10 ticks, all signals and the alarms changed | 13 kB | 16 kB |
 
+Since M010, each of these packets has one more byte, and a new setting sends only its device and not the list.
+
 Compressed in the same way as Minecraft does it, these are 15 to 35% of the size, except for the smallest one.
 
 ## What the results mean
@@ -42,5 +44,5 @@ Compressed in the same way as Minecraft does it, these are 15 to 35% of the size
 - Single search steps took up to 120 ms. In the second run, the log of the JVM shows that it stopped the whole
   server for up to 140 ms at a time, mostly for garbage collection. The test had just built two factories and
   repeated the search 300 times in a row, which a terminal never does. Normal play was not measured.
-- The time for drawing the screen in the client was not measured.
+- The time for drawing the screen in the client was not measured here, but [later](release.md#drawing-in-a-real-client).
 - One terminal and no players. Each player with an open screen gets packets of their own.

@@ -9,6 +9,7 @@ import dev.signalindustries.network.ManualSignalPayload;
 import dev.signalindustries.network.TerminalUpdatePayload;
 import dev.signalindustries.network.TerminalUpdatePayload.Alarms;
 import dev.signalindustries.network.TerminalUpdatePayload.Change;
+import dev.signalindustries.network.TerminalUpdatePayload.ChangedDevice;
 import dev.signalindustries.network.TerminalUpdatePayload.Device;
 import dev.signalindustries.network.TerminalUpdatePayload.Plant;
 import dev.signalindustries.network.TerminalUpdatePayload.Samples;
@@ -137,6 +138,10 @@ public final class TerminalMenu extends AbstractContainerMenu {
             plant = newPlant;
             readings = new ArrayList<>(plant.devices().stream().map(device -> Reading.MISSING).toList());
         });
+        // A new object, because the screen compares it with the one that it has drawn.
+        if (!update.changedDevices().isEmpty()) {
+            plant = plant.with(update.changedDevices());
+        }
         update.trends().ifPresent(samples -> trends = samples.stream().map(list -> {
             Trend trend = new Trend();
             list.forEach(trend::add);
@@ -183,22 +188,30 @@ public final class TerminalMenu extends AbstractContainerMenu {
     public Optional<TerminalUpdatePayload> nextUpdate() {
         LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
         Optional<Plant> newPlant = Optional.empty();
+        List<ChangedDevice> changedDevices = List.of();
         Optional<List<List<Integer>>> newTrends = Optional.empty();
-        if (!sentAnything || sentListRevision != terminal.listRevision() || sentSettingsChanges != signals.settingsChanges()) {
+        if (sentAnything && sentListRevision == terminal.listRevision()) {
+            if (sentSettingsChanges != signals.settingsChanges()) {
+                changedDevices = changedSettings(signals);
+                plant = plant.with(changedDevices);
+            }
+        } else {
             sentListRevision = terminal.listRevision();
-            sentSettingsChanges = signals.settingsChanges();
             Plant current = currentPlant(signals);
             if (!sentAnything || !current.dashboard().equals(plant.dashboard())) {
                 newTrends = Optional.of(terminal.trends().stream()
                     .map(samples -> IntStream.of(samples).boxed().toList()).toList());
             }
             // Any building in the dimension starts a search, which usually finds the same devices as before.
-            if (!sentAnything || !current.equals(plant)) {
+            if (sentAnything && current.hasSameList(plant)) {
+                changedDevices = current.changesSince(plant);
+            } else {
                 newPlant = Optional.of(current);
-                plant = current;
                 readings = null;
             }
+            plant = current;
         }
+        sentSettingsChanges = signals.settingsChanges();
 
         Optional<Alarms> newAlarms = Optional.empty();
         if (!sentAnything || sentAlarmRevision != terminal.alarmRevision()) {
@@ -215,8 +228,9 @@ public final class TerminalMenu extends AbstractContainerMenu {
         }
 
         sentAnything = true;
-        return newPlant.isEmpty() && newTrends.isEmpty() && newAlarms.isEmpty() && samples.isEmpty() ? Optional.empty()
-            : Optional.of(new TerminalUpdatePayload(containerId, newPlant, newTrends, newAlarms, samples));
+        return newPlant.isEmpty() && changedDevices.isEmpty() && newTrends.isEmpty() && newAlarms.isEmpty() && samples.isEmpty()
+            ? Optional.empty()
+            : Optional.of(new TerminalUpdatePayload(containerId, newPlant, changedDevices, newTrends, newAlarms, samples));
     }
 
     private Plant currentPlant(LevelSignals signals) {
@@ -225,6 +239,22 @@ public final class TerminalMenu extends AbstractContainerMenu {
         terminal.devices().forEach(device -> devices.add(describe(signals, device)));
         terminal.missingDevices().forEach(device -> devices.add(describe(signals, device)));
         return new Plant(terminal.isSearching(), terminal.isIncomplete(), devices, terminal.devices().size(), dashboard);
+    }
+
+    /** Every change in the dimension counts, but it rarely concerns more than one device. So this does not describe them all. */
+    private List<ChangedDevice> changedSettings(LevelSignals signals) {
+        List<ChangedDevice> changes = new ArrayList<>();
+        for (int i = 0; i < plant.devices().size(); i++) {
+            Device before = plant.devices().get(i);
+            if (!before.has(signals.settings(before.pos()))) {
+                Device now = describe(signals, before.pos());
+                // The settings of a missing device are gone, but not what the terminal shows of it.
+                if (!now.equals(before)) {
+                    changes.add(new ChangedDevice(i, now));
+                }
+            }
+        }
+        return changes;
     }
 
     private Device describe(LevelSignals signals, long device) {

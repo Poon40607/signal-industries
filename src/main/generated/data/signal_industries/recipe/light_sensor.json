@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "S": {
+      "item": "minecraft:copper_ingot"
+    },
+    "X": {
+      "item": "minecraft:daylight_detector"
+    }
+  },
+  "pattern": [
+    "ISI",
+    "SXS",
+    "ISI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "signal_industries:light_sensor"
+  }
+}

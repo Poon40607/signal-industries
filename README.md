@@ -3,7 +3,14 @@
 A Fabric mod for Minecraft Java Edition 1.21.1 that is being built, milestone by milestone, into a
 programmable industrial automation sandbox. So far there are signal cables with 16 channels, light,
 soil moisture and temperature sensors, water tanks, pumps, a redstone output, a controller that runs
-programs you write in the game, and a terminal that watches and controls the whole plant. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is done.
+programs you write in the game, and a terminal that watches and controls the whole plant.
+
+![A plant with tanks, pumps, a controller and a terminal](docs/images/plant.png)
+
+- **To play:** the [player guide](docs/player-guide.md) ([ภาษาไทย](docs/player-guide.th.md)) has the crafting recipes and the first
+  plant, step by step.
+- **To build or change it:** read on. [PROJECT_STATUS.md](PROJECT_STATUS.md) says what is done, and
+  [CHANGELOG.md](CHANGELOG.md) what each version brought.
 
 ## Requirements
 
@@ -34,7 +41,7 @@ takes several minutes.
 | `.\gradlew.bat runGameTest` | In-game tests on a headless server |
 | `.\gradlew.bat multiplayerTest` | A dedicated server and real clients, see [below](#multiplayer-test) |
 | `.\gradlew.bat runDatagen` | Rewrites `src/main/generated` after a datagen provider changes |
-| `python tools/generate_textures.py` | Redraws the block textures |
+| `python tools/generate_textures.py` | Redraws the block textures and the icon |
 | `.\gradlew.bat signalBenchmark` | Measures the signal engine with a large factory; see [the results](docs/benchmarks/signal-engine.md) |
 | `.\gradlew.bat programBenchmark` | Measures the programs of controllers; the results are in the same file |
 
@@ -78,8 +85,8 @@ refuses other clients and says why.
 
 ## Try it
 
-All blocks are in the Redstone Blocks tab of the creative inventory. For the first steps, with
-commands:
+All blocks can be crafted, see the [recipes](docs/player-guide.md#recipes), and are in the Redstone Blocks tab of the creative
+inventory. For the first steps, with commands:
 
 ```
 /give @s signal_industries:signal_test_block
@@ -189,7 +196,12 @@ while there is an alarm. The [guide](docs/scada-terminal.md) explains the rest.
 | `src/client` | Client-only code, such as the program editor, the terminal's screen and block colors | yes |
 | `src/test` | JUnit tests | no |
 | `src/gametest` | Tests that run inside a Minecraft server | no |
-| `src/datagen` | Generators for models, loot tables and tags | no |
+| `src/datagen` | Generators for models, loot tables, tags and recipes | no |
 | `src/benchmark` | A large factory for tests, and the measurements | no |
 
-The reasons for the main technical choices are in [docs/adr](docs/adr).
+The reasons for the main technical choices are in [docs/adr](docs/adr). The steps for a release are in
+[docs/release/checklist.md](docs/release/checklist.md).
+
+## License
+
+[MIT](LICENSE)

@@ -27,19 +27,19 @@ run on the development machine.
 
 ## Results of 2026-12-31
 
-Intel Core i5-8400, Windows 11, Java 21, 1,200 ticks after a warm-up of 300. A tick has 50 ms.
+Intel Core i5-8400, Windows 11, Java 21, 1,200 ticks after a warm-up of 300. A tick has 50 ms. These are the results with the code of M010.
 
 | | Average | Median | 99 of 100 ticks | Longest |
 |---|---|---|---|---|
-| Whole dimension, ten players without the plant | 0.36 ms | 0.31 ms | 1.06 ms | 1.51 ms |
-| Whole dimension, ten players in the plant | 3.39 ms | 3.49 ms | 7.78 ms | 13.24 ms |
-| Signals alone | 1.61 ms | 1.56 ms | 2.48 ms | 9.78 ms |
+| Whole dimension, ten players without the plant | 0.64 ms | 0.51 ms | 2.49 ms | 14.85 ms |
+| Whole dimension, ten players in the plant | 3.26 ms | 3.37 ms | 7.43 ms | 12.72 ms |
+| Signals alone | 1.60 ms | 1.53 ms | 3.17 ms | 10.18 ms |
 
 | Limit from the plan | Allowed | Measured |
 |---|---|---|
-| Time per tick, on average | 5 ms | 3.39 ms |
-| Time per tick, 99 of 100 ticks | 10 ms | 7.78 ms |
-| Data for a player with an open terminal, before compression | 50 kB per second | 46 kB per second |
+| Time per tick, on average | 5 ms | 3.26 ms |
+| Time per tick, 99 of 100 ticks | 10 ms | 7.43 ms |
+| Data for a player with an open terminal, before compression | 50 kB per second | 12 kB per second |
 | Speed of the signals | full | full, every program ran in every tick |
 
 The largest packet has 56 kB. It is the complete list of devices with their names. Minecraft allows 1 MB.
@@ -62,12 +62,17 @@ existed. The place of a terminal now decides its turn.
 | Terminals in the same tick | 3.25 ms | 2.06 ms | 12.85 ms | 20.34 ms |
 | Terminals take turns | 3.39 ms | 3.49 ms | 7.78 ms | 13.24 ms |
 
+### One new setting sent the whole list (M010)
+
+When one setting changed, everyone who had a terminal of this plant open got the list of all devices again. The eight players in this
+test change about 47 settings per minute, so most of the data was this list. Now they get only the changed device. A player received
+up to 46 kB per second before, and up to 12 kB after that. The times per tick stayed about the same.
+
 ## Limitations
 
-- Most of the data is the list of devices. When one setting changes, everyone who has a terminal of this plant open gets the
-  whole list. The eight players in this test change about 45 settings per minute, which real players will hardly do. Sending
-  only the changed device would be a good first step if this becomes too much.
-- The times are from one computer. Single long ticks vary between runs. `gradlew build` runs the unit tests at the same time,
+- The times are from one computer. Single long ticks vary between runs. In earlier runs with the same code, 99 of 100 ticks took
+  6.35 to 8.80 ms, and the longest one 10.99 to 27.37 ms. The long ones come when a quarter of the plant is cut off or repaired, and
+  some of them contain a garbage collection, but not all. `gradlew build` runs the unit tests at the same time,
   and then 99 of 100 ticks took up to 9.21 ms and the longest one 20.84 ms, in two runs. The average stayed the same.
 - Sending over a network, compression and encryption happen in other threads and are not included.
 - Only one plant, in one dimension. Other dimensions have their own limits, but share the same 50 ms.

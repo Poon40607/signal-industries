@@ -73,10 +73,11 @@ not connected when it ends. Without this rule, the same alarm would end and star
 
 ### Packets
 
-The size of a plant is not fixed, so vanilla's menu data cannot carry it. `TerminalUpdatePayload` has four
-optional parts: the list, the graphs, the alarms, and the changed readings. The first packet has everything, and later
-ones only what this player does not know yet. A plant in which nothing changes costs 7 bytes every 10 ticks, and
-only while the screen is open.
+The size of a plant is not fixed, so vanilla's menu data cannot carry it. `TerminalUpdatePayload` has five
+optional parts: the list, devices of this list with new settings, the graphs, the alarms, and the changed readings. The first
+packet has everything, and later ones only what this player does not know yet. A plant in which nothing changes costs 8 bytes
+every 10 ticks, and only while the screen is open. Until M010, one new setting sent the whole list again, see
+[ADR 15](0015-first-release.md).
 
 The two requests of a client follow the rules of [ADR 9](0009-programmable-controller.md): the menu is open, the
 player is near and may build, and there are not too many requests, now counted for all screens

@@ -173,7 +173,7 @@ public final class LostSignalGameTest implements FabricGameTest {
     }
 
     /** The exact last signal is not visible at the block, so it has to come from the saved settings. */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 2400)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void machinesWithoutASignalStayAsTheyAreAfterReloading(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 10_000);
@@ -232,7 +232,7 @@ public final class LostSignalGameTest implements FabricGameTest {
      * Minecraft loads two more chunks around a forced one, but the blocks in the outer one do not run. A sensor there
      * cannot measure any more.
      */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 3000)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void aSensorThatDoesNotRunEndsItsSignal(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos near = remoteChunk(helper, 10_500);
@@ -301,6 +301,8 @@ public final class LostSignalGameTest implements FabricGameTest {
         TerminalBlockEntity terminal = helper.getBlockEntity(terminalPos);
         helper.startSequence()
             .thenWaitUntil(() -> helper.assertValueEqual(terminal.devices().size(), 2, "devices"))
+            // The place of the terminal decides when it looks for them, and that can be before the outputs react.
+            .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
                 helper.assertBlockProperty(output, LevelDeviceBlock.POWER, 15);
                 helper.assertBlockProperty(source.east(), LevelDeviceBlock.POWER, 3);

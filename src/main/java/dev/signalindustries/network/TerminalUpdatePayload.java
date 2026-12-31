@@ -10,6 +10,7 @@ import dev.signalindustries.core.scada.Trend;
 import dev.signalindustries.core.signal.LossReaction;
 import dev.signalindustries.signal.DeviceSettings;
 import io.netty.buffer.ByteBuf;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -24,13 +25,15 @@ import net.minecraft.world.level.block.state.BlockState;
  * What has changed since the last update of an open terminal screen. The server sends it to the player who
  * has this screen open.
  *
- * @param plant if devices, their settings or the dashboard have changed
+ * @param plant if other devices are in the list than before, or in another order, or if the dashboard has changed
+ * @param changedDevices the devices with new settings, if the list is still the same
  * @param trends the complete graphs of the dashboard, in its order, if the dashboard has changed
  * @param alarms if one has started or ended
  * @param samples if the terminal has measured
  */
-public record TerminalUpdatePayload(int containerId, Optional<Plant> plant, Optional<List<List<Integer>>> trends,
-                                    Optional<Alarms> alarms, Optional<Samples> samples) implements CustomPacketPayload {
+public record TerminalUpdatePayload(int containerId, Optional<Plant> plant, List<ChangedDevice> changedDevices,
+                                    Optional<List<List<Integer>>> trends, Optional<Alarms> alarms,
+                                    Optional<Samples> samples) implements CustomPacketPayload {
     /**
      * A device in the list.
      *
@@ -48,6 +51,11 @@ public record TerminalUpdatePayload(int containerId, Optional<Plant> plant, Opti
             ByteBufCodecs.VAR_INT, Device::high,
             LOSS_REACTION, Device::lossReaction,
             Device::new);
+
+        public boolean has(DeviceSettings settings) {
+            return name.equals(settings.name()) && low == settings.limits().low() && high == settings.limits().high()
+                && lossReaction == settings.lossReaction();
+        }
     }
 
     /**
@@ -65,6 +73,45 @@ public record TerminalUpdatePayload(int containerId, Optional<Plant> plant, Opti
             ByteBufCodecs.VAR_INT, Plant::connected,
             ByteBufCodecs.VAR_LONG.apply(ByteBufCodecs.list(TerminalBlockEntity.MAX_DASHBOARD_SIZE)), Plant::dashboard,
             Plant::new);
+
+        /** Whether only the settings of devices can be different. */
+        public boolean hasSameList(Plant other) {
+            if (searching != other.searching || incomplete != other.incomplete || connected != other.connected
+                || devices.size() != other.devices.size() || !dashboard.equals(other.dashboard)) {
+                return false;
+            }
+            for (int i = 0; i < devices.size(); i++) {
+                if (devices.get(i).pos != other.devices.get(i).pos) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /** @param before has the {@linkplain #hasSameList same list} */
+        public List<ChangedDevice> changesSince(Plant before) {
+            List<ChangedDevice> changes = new ArrayList<>();
+            for (int i = 0; i < devices.size(); i++) {
+                if (!devices.get(i).equals(before.devices.get(i))) {
+                    changes.add(new ChangedDevice(i, devices.get(i)));
+                }
+            }
+            return changes;
+        }
+
+        public Plant with(List<ChangedDevice> changes) {
+            List<Device> newDevices = new ArrayList<>(devices);
+            changes.forEach(change -> newDevices.set(change.index, change.device));
+            return new Plant(searching, incomplete, newDevices, connected, dashboard);
+        }
+    }
+
+    /** @param index in the list of devices */
+    public record ChangedDevice(int index, Device device) {
+        static final StreamCodec<ByteBuf, ChangedDevice> CODEC = StreamCodec.composite(
+            ByteBufCodecs.VAR_INT, ChangedDevice::index,
+            Device.CODEC, ChangedDevice::device,
+            ChangedDevice::new);
     }
 
     /** @param active can be more than the entries show */
@@ -131,6 +178,7 @@ public record TerminalUpdatePayload(int containerId, Optional<Plant> plant, Opti
     public static final StreamCodec<RegistryFriendlyByteBuf, TerminalUpdatePayload> CODEC = StreamCodec.composite(
         ByteBufCodecs.VAR_INT, TerminalUpdatePayload::containerId,
         ByteBufCodecs.optional(Plant.CODEC), TerminalUpdatePayload::plant,
+        ChangedDevice.CODEC.apply(ByteBufCodecs.list(TerminalBlockEntity.MAX_LIST_SIZE)), TerminalUpdatePayload::changedDevices,
         ByteBufCodecs.optional(SIGNAL.apply(ByteBufCodecs.<ByteBuf, Integer>list(Trend.LENGTH))
             .apply(ByteBufCodecs.list(TerminalBlockEntity.MAX_DASHBOARD_SIZE))), TerminalUpdatePayload::trends,
         ByteBufCodecs.optional(Alarms.CODEC), TerminalUpdatePayload::alarms,

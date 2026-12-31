@@ -452,7 +452,7 @@ public final class ControllerGameTest implements FabricGameTest {
      * The first program counts its scans, so it shows that it goes on where it was. The second one would stop if
      * it ran before its input has arrived. The third one has stopped before.
      */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 2400)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void programsContinueAfterReloadingTheChunk(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = remoteChunk(helper, 8000);

@@ -299,7 +299,7 @@ public final class TerminalGameTest implements FabricGameTest {
     }
 
     /** Another program can remove a block from the saved world. The game itself never does this without telling the block. */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 2000)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void settingsWithoutADeviceAreForgotten(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         LevelSignals signals = LevelSignals.of(level);
@@ -531,7 +531,7 @@ public final class TerminalGameTest implements FabricGameTest {
      * While only the chunk of the terminal is forced to stay, the one of the tank is unloaded. The one of the
      * controller is in between: Minecraft keeps it in memory, but a question about one of its blocks would load it.
      */
-    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 4000)
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = TestWorld.LOADING_TIMEOUT)
     public void aPlantCanBePartlyUnloaded(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         LevelSignals signals = LevelSignals.of(level);
@@ -772,7 +772,11 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenExecute(() -> {
                 server.nextUpdate().ifPresent(update -> client.receive(transfer(helper, update)));
                 LevelSignals.of(helper.getLevel()).configure(at(helper, TANK), new DeviceSettings("Tank", new AlarmLimits(1, 65_535), LossReaction.FULL, null));
-                List<TerminalUpdatePayload.Device> devices = send(helper, server, client).plant().orElseThrow().devices();
+                // The other two stay as they are, and nobody needs to hear about them.
+                TerminalUpdatePayload update = send(helper, server, client);
+                helper.assertTrue(update.samples().isEmpty(), "too much in the update");
+                assertChangedDevices(helper, update, 1);
+                List<TerminalUpdatePayload.Device> devices = client.plant().devices();
                 helper.assertValueEqual(devices.stream().map(TerminalUpdatePayload.Device::name).toList(), List.of("", "Tank", ""), "names");
                 helper.assertValueEqual(devices.stream().map(TerminalUpdatePayload.Device::lossReaction).toList(),
                     List.of(LossReaction.OFF, LossReaction.FULL, LossReaction.OFF), "reactions");
@@ -798,6 +802,44 @@ public final class TerminalGameTest implements FabricGameTest {
                 helper.assertValueEqual(plant.devices().size(), 2, "devices without the pump");
                 helper.assertValueEqual(plant.dashboard().size(), 1, "size of the dashboard without the pump");
                 helper.assertValueEqual(client.alarms().active(), 0, "active alarms without the pump");
+            })
+            .thenSucceed();
+    }
+
+    /** Whoever builds next to a large plant would otherwise send the whole list to everyone who watches it. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
+    public void theListIsNotSentAgainForTheSameDevices(GameTestHelper helper) {
+        placePlant(helper, FULL_POWER);
+        ServerPlayer player = playerAt(helper, TERMINAL.above());
+        TerminalMenu server = new TerminalMenu(3, terminal(helper), null);
+        TerminalMenu client = new TerminalMenu(3, player.getInventory());
+        player.server.getPlayerList().remove(player);
+        int[] revision = new int[1];
+
+        helper.startSequence()
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
+            .thenExecute(() -> {
+                name(helper, PUMP, "Pump");
+                send(helper, server, client);
+                revision[0] = terminal(helper).listRevision();
+                helper.setBlock(TANK_CABLE.above(), ModBlocks.SIGNAL_CABLE);
+            })
+            .thenWaitUntil(() -> helper.assertTrue(terminal(helper).listRevision() != revision[0], "the terminal has not searched again"))
+            // The new cable and the new name are in the same update.
+            .thenExecute(() -> {
+                name(helper, TANK, "Tank");
+                assertChangedDevices(helper, send(helper, server, client), 1);
+                helper.assertTrue(server.nextUpdate().isEmpty(), "the change was sent twice");
+            })
+            .thenExecute(() -> helper.setBlock(PUMP, Blocks.AIR))
+            .thenWaitUntil(() -> helper.assertFalse(terminal(helper).isConnected(at(helper, PUMP)), "the pump is still connected"))
+            // The terminal still knows the name of the pump, but its settings are gone. That is not a change each time.
+            .thenExecute(() -> {
+                helper.assertTrue(send(helper, server, client).plant().isPresent(), "the client does not know that the pump is missing");
+                name(helper, TANK, "Main tank");
+                assertChangedDevices(helper, send(helper, server, client), 1);
+                helper.assertValueEqual(client.plant().devices().stream().map(TerminalUpdatePayload.Device::name).toList(),
+                    List.of("", "Main tank", "Pump"), "names");
             })
             .thenSucceed();
     }
@@ -1092,6 +1134,7 @@ public final class TerminalGameTest implements FabricGameTest {
         TerminalUpdatePayload update = new TerminalUpdatePayload(100,
             Optional.of(new TerminalUpdatePayload.Plant(false, true, devices, TerminalBlockEntity.MAX_DEVICES,
                 Collections.nCopies(TerminalBlockEntity.MAX_DASHBOARD_SIZE, pos))),
+            List.of(),
             Optional.of(Collections.nCopies(TerminalBlockEntity.MAX_DASHBOARD_SIZE, Collections.nCopies(Trend.LENGTH, 65_535))),
             Optional.of(new TerminalUpdatePayload.Alarms(devices.size(), Collections.nCopies(AlarmHistory.MAX_ENTRIES, alarm))),
             Optional.of(new TerminalUpdatePayload.Samples(false, changes)));
@@ -1161,6 +1204,10 @@ public final class TerminalGameTest implements FabricGameTest {
         signals.configure(device, signals.settings(device).withManualSignal(signal == null ? null : new AnalogSignal(signal)));
     }
 
+    private static void name(GameTestHelper helper, BlockPos pos, String name) {
+        LevelSignals.of(helper.getLevel()).configure(at(helper, pos), new DeviceSettings(name, AlarmLimits.NONE, LossReaction.OFF, null));
+    }
+
     private static void limit(GameTestHelper helper, BlockPos pos, AlarmLimits limits) {
         LevelSignals signals = LevelSignals.of(helper.getLevel());
         long device = at(helper, pos);
@@ -1216,6 +1263,12 @@ public final class TerminalGameTest implements FabricGameTest {
         client.receive(transfer(helper, update));
         assertSame(helper, server, client);
         return update;
+    }
+
+    private static void assertChangedDevices(GameTestHelper helper, TerminalUpdatePayload update, Integer... expected) {
+        helper.assertTrue(update.plant().isEmpty(), "the whole list was sent");
+        helper.assertValueEqual(update.changedDevices().stream().map(TerminalUpdatePayload.ChangedDevice::index).toList(),
+            List.of(expected), "changed devices");
     }
 
     private static void assertSame(GameTestHelper helper, TerminalMenu server, TerminalMenu client) {

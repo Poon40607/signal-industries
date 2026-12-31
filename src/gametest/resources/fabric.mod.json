@@ -10,7 +10,9 @@
     ],
     "fabric-gametest": [
       "dev.signalindustries.gametest.ControllerGameTest",
+      "dev.signalindustries.gametest.ManyMachinesGameTest",
       "dev.signalindustries.gametest.ManyPlayersGameTest",
+      "dev.signalindustries.gametest.RecipeGameTest",
       "dev.signalindustries.gametest.SensorGameTest",
       "dev.signalindustries.gametest.LargeFactoryGameTest",
       "dev.signalindustries.gametest.LostSignalGameTest",

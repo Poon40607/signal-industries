@@ -13,10 +13,48 @@ Last updated: 2026-12-31
 | M007 SCADA interface | done, with the limitations below |
 | M008 Fault handling and persistence | done, with the limitations below |
 | M009 Multiplayer validation | done, with the limitations below |
-| M010 Performance profiling and release preparation | not started |
+| M010 Performance profiling and release preparation | done, with the limitations below. The owner still has to try the JAR and publish it |
 
 The electric motor from the brief belongs to no milestone yet. The project owner decided to build it later,
 on its own.
+
+## M010: what was built
+
+Everything that a first version needs: crafting recipes, a licence, guides for players in English and Thai, and measurements of the
+parts that nobody had measured. The project owner chose the MIT licence, recipes before the release, version 0.1.0 as a beta, and
+to publish it personally. The reasons are in [ADR 15](docs/adr/0015-first-release.md), and the steps for the owner in the
+[checklist](docs/release/checklist.md).
+
+| Requirement | Where it is tested |
+|---|---|
+| Every block can be crafted, is in the recipe book at the right time, and drops itself | `RecipeGameTest` |
+| A new setting sends one device and not the whole list, and none is forgotten | `TerminalUpdatePayloadTest`, `TerminalGameTest` |
+| 1,000 machines and sensors that work in every tick | `ManyMachinesGameTest` |
+| Ten players in a large plant | `ManyPlayersGameTest` |
+| The icon exists and has the right size | `AssetFilesTest` |
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 544 unit tests, 113 game tests |
+| `gradlew multiplayerTest` | passes: all 97 checks |
+| The [first plant](docs/player-guide.md#your-first-plant) of the guide in a survival world, by a temporary script in a real client | works: crafted with the recipe book, built, programmed, stops at 61%, starts again below 30%, and the terminal finds all devices |
+| Ten players in the plant | 3.26 ms per tick on average, 7.43 ms in 99 of 100 ticks, at most 12 kB per second for a player instead of 46 kB |
+| 1,000 machines | 1.07 ms per tick on average |
+| Drawing in a real client | at most 5.59 ms in 99 of 100 frames, on the dashboard |
+| Loading and unloading a plant 100 times | no memory is lost |
+| Bugs seeded in the recipes and in the updates of the terminal | all 7 and all 19 caught, after the tests below were added |
+| Contents of the JAR | 409 kB, without tests or tools, with the licence, the icon and both languages |
+
+Problems found:
+
+- **One new setting sent the whole list to everyone who had a terminal open.** This was most of the data in M009.
+- **11 of the 19 bugs seeded in the new updates were not caught at first.** For example, a new alarm limit could have stayed unknown
+  to other players. The mod was right, but no test would have noticed a mistake. The new tests catch all of them.
+- **A test failed on a busy computer.** `pumpingContinuesAfterReloadingTheChunk` gave up after 2,400 ticks. A test server without much to
+  do runs them in about a second, and then the chunk was not loaded yet. All tests that wait for a chunk have more time now.
+- **The first plant in the guide had three traps**: a pump points down if the player looks steeply at the ground, a cable that touches the
+  first tank mixes up the levels of both tanks, and the editor needs a click before typing. The guide mentions them now.
+- The generator wrote the recipes into the namespace of the generator and not of the mod.
 
 ## M009: what was built
 
@@ -422,14 +460,15 @@ The client script was a throwaway and is not in the repository.
   mods are not asked for each device.
 - Whoever may build at a cable can send signals through it into the spawn protection.
 - The server and all clients need the same version of the mod.
-- Whenever a setting changes, every open terminal of this plant gets the whole list of devices again, up to 56 kB for
-  1,000 devices with names.
+- Whenever a device is added to or removed from a plant, or a dashboard changes, an open terminal gets the whole list of devices
+  again, up to 56 kB for 1,000 devices with names.
 - A device that is broken or moved by a piston loses its name, limits and manual signal.
 - Alarms cannot be confirmed, make no sound and send no signal.
 - A terminal cannot show or change the values inside a program.
 - Minecraft draws Thai vowels and tone marks next to their letter instead of above it, as in the rest of the game.
-- When the server is overloaded, signals slow down but pumps do not, so a control loop can start to swing.
-  That has not been measured.
+- When the server is overloaded, signals slow down but pumps do not. At a tenth of the speed, PID programs with a
+  `derivative` or a `filter` start to swing. That is [calculated](docs/benchmarks/release.md#tanks-on-an-overloaded-server) with a
+  simulated tank and was not seen in a world.
 - The editor marks only the first mistake. It has no undo, no colors for words, and cannot save a draft
   with a mistake.
 - If someone else changes the program while the editor is open, the player has to choose one of the two texts. The other
@@ -438,25 +477,27 @@ The client script was a throwaway and is not in the repository.
   calculated from the measurement with the old limit.
 - Tanks hold only water, and it is lost when the tank is broken.
 - The temperature does not depend on the height of the sensor.
-- A running pump works every tick. That has not been measured with many pumps.
 - A cable joins every signal block next to it, so parallel lines need a space between them.
-- There are no crafting recipes. The blocks come from the creative menu or `/give`.
+- No block turns redstone into a signal.
+- The costs of the recipes are a first guess. Nobody has played a whole survival world with them.
 - More than two real clients have never played together. The ten players of the load test are simulated and have no
   network. Nobody has tested it over the internet.
-- All measurements come from one machine. With 10,000 cables, single ticks of up to 21.8 ms occurred,
-  about 100 times the median. The cause is not known.
+- All measurements come from one machine. With 10,000 cables, single ticks of up to 27.4 ms occurred, mostly when a large part of the
+  plant was cut off or repaired. Garbage collection explains some of them, but not all. While other programs kept the
+  computer busy, 99 of 100 ticks took up to 14.4 ms, and the longest one 93 ms.
 - A network of 100,000 cables needs about 5 ticks after a change, and about 50 when it is loaded at once. These numbers are
   calculated from the measurement with the old limit. All signals of the dimension wait during that time.
 - The built JAR runs in a client and a server without the development environment, but both are started by Gradle. It has
   not been tried in the Minecraft launcher.
-- No licence has been chosen. The metadata says "All-Rights-Reserved" until there is one.
+- The metadata has no link where players can report problems, because there is no page yet.
 - There is no CI.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
 
-## Before starting M010
+## What is left for the release
 
-- M010 measures against the supported size of 10 players and 1,000 devices. [The first results](docs/benchmarks/multiplayer.md)
-  are within all limits.
-- A release needs a licence. The project owner has to choose one.
-- Decide where the mod is published, if at all, and whether it needs crafting recipes before that.
+These steps need the project owner. The [checklist](docs/release/checklist.md) explains them.
+
+- Try the JAR in the normal Minecraft launcher.
+- Decide where players can report problems, and add the link to the metadata.
+- Create the project on Modrinth or CurseForge and upload the JAR.

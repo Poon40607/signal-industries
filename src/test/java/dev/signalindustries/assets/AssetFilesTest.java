@@ -17,6 +17,7 @@ import dev.signalindustries.core.scada.Status;
 import dev.signalindustries.core.signal.LossReaction;
 import dev.signalindustries.menu.ControllerMenu;
 import dev.signalindustries.menu.TerminalMenu;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URISyntaxException;
@@ -34,6 +35,7 @@ import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -73,6 +75,18 @@ class AssetFilesTest {
         for (String model : models) {
             checkModel(model);
         }
+    }
+
+    /** Launchers only leave the icon out if they cannot find it. */
+    @Test
+    void theIconOfTheModIsASquare() throws IOException {
+        String path;
+        try (var in = new InputStreamReader(AssetFilesTest.class.getResourceAsStream("/fabric.mod.json"), StandardCharsets.UTF_8)) {
+            path = JsonParser.parseReader(in).getAsJsonObject().get("icon").getAsString();
+        }
+        BufferedImage icon = ImageIO.read(AssetFilesTest.class.getResource("/" + path));
+        assertEquals(256, icon.getWidth());
+        assertEquals(256, icon.getHeight());
     }
 
     @ParameterizedTest

@@ -16,7 +16,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  */
 public record ProtocolPayload() implements CustomPacketPayload {
     /** Has to change whenever a packet, a menu or the list of blocks and items changes. */
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     public static final Type<ProtocolPayload> TYPE = new Type<>(SignalIndustries.id("protocol_" + VERSION));
 
