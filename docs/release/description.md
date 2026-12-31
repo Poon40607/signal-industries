@@ -49,4 +49,6 @@ This is a beta. Make a backup of your world before you add or update it.
 - Alarms make no sound and send no signal.
 - No block turns redstone into a signal yet.
 
+Please report problems on [GitHub](https://github.com/Poon40607/signal-industries/issues). The source code is there too.
+
 License: MIT

@@ -42,4 +42,4 @@ as `LICENSE_signal-industries`. The version is `0.1.0+1.21.1`, and the website s
 - Anyone can use this code in a mod of their own, also in one that is sold.
 - Players who have tried a development version have to update server and client together.
 - Changed recipes do not break worlds, so they can be balanced later.
-- The metadata has no link for problems, because there is no page yet. The [checklist](../release/checklist.md) mentions it.
+- Players report problems on [GitHub](https://github.com/Poon40607/signal-industries/issues), where the code is public. The metadata links to it.

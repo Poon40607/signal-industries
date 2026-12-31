@@ -25,8 +25,7 @@ So far, the JAR was started by Gradle and once by hand with plain Java. This che
 ## 2. Decide
 
 - [ ] Is the name "Signal Industries" still free on the website?
-- [ ] Where can players report problems? The metadata has no link yet. If there is a page or repository, add it to
-      `src/main/resources/fabric.mod.json` as `"contact": { "homepage": "…", "issues": "…" }` and build again.
+- [x] Where can players report problems? On [GitHub](https://github.com/Poon40607/signal-industries/issues). The metadata of the mod links to it.
 
 ## 3. Publish
 
@@ -35,6 +34,7 @@ So far, the JAR was started by Gradle and once by hand with plain Java. This che
 - [ ] Description: [English](description.md), [Thai](description.th.md)
 - [ ] Pictures: `docs/images`
 - [ ] License: MIT
+- [ ] Links: source code `https://github.com/Poon40607/signal-industries`, issues `https://github.com/Poon40607/signal-industries/issues`
 - [ ] Runs on: client and server, both required
 - [ ] Upload the JAR as version `0.1.0+1.21.1`, channel **Beta**, for Minecraft 1.21.1 and Fabric, with Fabric API as a required
       dependency.

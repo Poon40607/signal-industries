@@ -7,6 +7,11 @@
   "authors": [
     "Poonyaphat"
   ],
+  "contact": {
+    "homepage": "https://github.com/Poon40607/signal-industries",
+    "issues": "https://github.com/Poon40607/signal-industries/issues",
+    "sources": "https://github.com/Poon40607/signal-industries"
+  },
   "license": "MIT",
   "icon": "assets/signal_industries/icon.png",
   "environment": "*",

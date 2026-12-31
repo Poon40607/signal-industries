@@ -490,7 +490,6 @@ The client script was a throwaway and is not in the repository.
 - The built JAR runs in a client and a server without the development environment. It was also started once without Gradle, with plain
   Java and a normal `mods` folder, and opened a survival world. It has not been tried in the Minecraft launcher, which is not installed on
   the development machine.
-- The metadata has no link where players can report problems, because there is no page yet.
 - There is no CI.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
@@ -500,5 +499,4 @@ The client script was a throwaway and is not in the repository.
 These steps need the project owner. The [checklist](docs/release/checklist.md) explains them.
 
 - Try the JAR in the normal Minecraft launcher.
-- Decide where players can report problems, and add the link to the metadata.
 - Create the project on Modrinth or CurseForge and upload the JAR.

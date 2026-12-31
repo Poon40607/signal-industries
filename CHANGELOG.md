@@ -14,4 +14,4 @@ The first version for players, for Minecraft 1.21.1 with Fabric.
 - English and Thai
 
 Worlds from this version are meant to open in later ones. The mod is a beta, so make a backup of your world before you update.
-The known limits are in the [description](docs/release/description.md#known-limits).
+The known limits are in the [description](https://github.com/Poon40607/signal-industries/blob/main/docs/release/description.md#known-limits).
