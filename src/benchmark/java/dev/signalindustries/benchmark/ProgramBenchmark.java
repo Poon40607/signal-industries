@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
  * None of the programs ever settles.
  */
 public final class ProgramBenchmark {
-    private static final int WORK_PER_TICK = 10_000;
+    private static final int WORK_PER_TICK = 20_000;
     private static final int SIDES = 6;
     /** For the warm-up and again for the measurement. */
     private static final long NANOS = TimeUnit.MILLISECONDS.toNanos(1500);

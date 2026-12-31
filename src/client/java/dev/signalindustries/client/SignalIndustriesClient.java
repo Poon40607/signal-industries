@@ -1,12 +1,16 @@
 package dev.signalindustries.client;
 
 import dev.signalindustries.block.SignalDeviceBlock;
+import dev.signalindustries.menu.ControllerMenu;
 import dev.signalindustries.menu.TerminalMenu;
+import dev.signalindustries.network.ProgramPayload;
+import dev.signalindustries.network.ProtocolPayload;
 import dev.signalindustries.network.TerminalUpdatePayload;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.registry.ModMenus;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
+import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry;
 import net.minecraft.client.gui.screens.MenuScreens;
@@ -35,6 +39,13 @@ public final class SignalIndustriesClient implements ClientModInitializer {
                 menu.receive(update);
             }
         });
+        ClientPlayNetworking.registerGlobalReceiver(ProgramPayload.TYPE, (payload, context) -> {
+            if (context.player().containerMenu instanceof ControllerMenu menu && menu.containerId == payload.containerId()) {
+                menu.receive(payload.program());
+            }
+        });
+        // Tells the server that this client has the mod.
+        ClientConfigurationNetworking.registerGlobalReceiver(ProtocolPayload.TYPE, (payload, context) -> { });
     }
 
     private static int color(BlockState state, BlockAndTintGetter level, BlockPos pos, int tintIndex) {

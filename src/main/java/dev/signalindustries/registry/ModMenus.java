@@ -13,7 +13,7 @@ import net.minecraft.world.inventory.MenuType;
 public final class ModMenus {
     public static final MenuType<ControllerMenu> CONTROLLER = Registry.register(
         BuiltInRegistries.MENU, SignalIndustries.id("programmable_controller"),
-        new ExtendedScreenHandlerType<>(ControllerMenu::new, ControllerMenu.Opening.CODEC));
+        new ExtendedScreenHandlerType<>(ControllerMenu::new, ControllerMenu.Version.CODEC));
     public static final MenuType<TerminalMenu> TERMINAL = Registry.register(
         BuiltInRegistries.MENU, SignalIndustries.id("scada_terminal"),
         new MenuType<>(TerminalMenu::new, FeatureFlags.VANILLA_SET));

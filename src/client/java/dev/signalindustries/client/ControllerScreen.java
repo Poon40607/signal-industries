@@ -5,7 +5,6 @@ import static dev.signalindustries.client.WindowFrame.GOOD_COLOR;
 import static dev.signalindustries.client.WindowFrame.NOTICE_COLOR;
 import static dev.signalindustries.client.WindowFrame.TEXT_COLOR;
 
-import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.core.plc.Channels;
 import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramError;
@@ -41,6 +40,11 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     private static final int SIGNALS_WIDTH = 92;
     private static final int SCROLL_BAR_WIDTH = 8;
     private static final int ROW_HEIGHT = 9;
+    private static final int GAP = 4;
+    /** Together, the buttons fill the smallest window. */
+    private static final int LOAD_WIDTH = 108;
+    private static final int APPLY_WIDTH = 92;
+    private static final int CLOSE_WIDTH = 80;
     /** In spaces, for the Tab key. */
     private static final int INDENT = 2;
 
@@ -50,14 +54,17 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     @Nullable
     private ProgramError mistake;
 
-    /** The text that the controller has, as far as this client knows. */
-    private String applied;
-    private int appliedRevision;
-    /** Null if that text is empty or has a mistake. */
+    /** The text from which the player has started, so everything else in the editor was typed. */
+    private String original;
+    /** The program of the controller that this screen shows. Another one in the menu is new. */
+    private ControllerMenu.Version shown;
+    /** Null if the text of that program is empty or has a mistake. */
     @Nullable
-    private Program appliedProgram;
-    /** The inputs and outputs of the applied program. */
+    private Program shownProgram;
+    /** The inputs and outputs of that program. */
     private List<Program.Connection> connections;
+    /** Someone else has changed the program, and the player has to choose between both texts. */
+    private boolean conflict;
 
     /** The text that the server has not answered yet. */
     @Nullable
@@ -70,11 +77,14 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
 
     private ProgramEditor editor;
     private Button applyButton;
+    private Button loadButton;
+    private Button overwriteButton;
 
     public ControllerScreen(ControllerMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        text = menu.opening().source();
-        setApplied(text, menu.opening().revision());
+        text = menu.program().source();
+        original = text;
+        show(menu.program());
         lastReplyNumber = menu.replyNumber();
     }
 
@@ -95,15 +105,21 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         addRenderableWidget(editor);
 
         int buttonY = topPos + imageHeight - MARGIN - 20;
-        applyButton = addRenderableWidget(Button.builder(text("apply"), button -> apply())
-            .bounds(leftPos + imageWidth - MARGIN - 204, buttonY, 100, 20).build());
-        addRenderableWidget(Button.builder(text("close"), button -> onClose())
-            .bounds(leftPos + imageWidth - MARGIN - 100, buttonY, 100, 20).build());
+        int buttonX = leftPos + imageWidth - MARGIN - CLOSE_WIDTH;
+        addButton(buttonX, buttonY, CLOSE_WIDTH, "close", this::onClose);
+        buttonX -= GAP + APPLY_WIDTH;
+        applyButton = addButton(buttonX, buttonY, APPLY_WIDTH, "apply", this::apply);
+        overwriteButton = addButton(buttonX, buttonY, APPLY_WIDTH, "overwrite", this::send);
+        loadButton = addButton(buttonX - GAP - LOAD_WIDTH, buttonY, LOAD_WIDTH, "load", this::loadShown);
         // The example is visible only while the empty editor has no focus.
         if (!text.isEmpty()) {
             setFocused(editor);
         }
-        updateApplyButton();
+        updateButtons();
+    }
+
+    private Button addButton(int x, int y, int width, String label, Runnable action) {
+        return addRenderableWidget(Button.builder(text(label), button -> action.run()).bounds(x, y, width, 20).build());
     }
 
     private void textChanged(String newText) {
@@ -121,47 +137,72 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         }
     }
 
-    private void setApplied(String source, int revision) {
-        applied = source;
-        appliedRevision = revision;
-        appliedProgram = null;
+    private void show(ControllerMenu.Version program) {
+        shown = program;
+        shownProgram = null;
         connections = new ArrayList<>();
         try {
-            appliedProgram = Program.compile(source);
-            connections.addAll(appliedProgram.inputs());
-            connections.addAll(appliedProgram.outputs());
+            shownProgram = Program.compile(program.source());
+            connections.addAll(shownProgram.inputs());
+            connections.addAll(shownProgram.outputs());
         } catch (ProgramException e) {
             // Such a program does not run, so it has no signals.
         }
     }
 
+    /** Someone else has changed the program. The player's text stays unless there is nothing new in it. */
+    private void follow(ControllerMenu.Version program) {
+        show(program);
+        if (text.equals(original) || text.equals(program.source())) {
+            loadShown();
+        } else {
+            // It can also be the player's own program, while the player already goes on typing.
+            conflict = !program.source().equals(original);
+        }
+    }
+
+    private void loadShown() {
+        original = shown.source();
+        conflict = false;
+        refusal = null;
+        if (!text.equals(original)) {
+            editor.replace(original);
+        }
+    }
+
+    /** Never replaces the program of someone else. There is a button of its own for that. */
     private void apply() {
-        if (!canApply()) {
+        if (!conflict) {
+            send();
+        }
+    }
+
+    private void send() {
+        if (!canSend()) {
             return;
         }
         sent = text;
         refusal = null;
-        // The server measures the time as well, but may run a little later than this client.
-        ticksUntilNextRequest = ModNetworking.REQUEST_INTERVAL + 5;
-        ClientPlayNetworking.send(new ApplyProgramPayload(menu.containerId, appliedRevision, text));
-        updateApplyButton();
+        ticksUntilNextRequest = ModNetworking.TICKS_BETWEEN_REQUESTS;
+        ClientPlayNetworking.send(new ApplyProgramPayload(menu.containerId, shown.revision(), text));
+        updateButtons();
     }
 
-    private boolean canApply() {
-        return mistake == null && sent == null && ticksUntilNextRequest == 0 && !isOutdated();
+    private boolean canSend() {
+        return mistake == null && sent == null && ticksUntilNextRequest == 0;
     }
 
-    private void updateApplyButton() {
-        applyButton.active = canApply();
-    }
-
-    /** Whether someone else has changed the program. While a request is on its way, nobody can tell. */
-    private boolean isOutdated() {
-        return sent == null && menu.revision() != appliedRevision;
+    private void updateButtons() {
+        applyButton.visible = !conflict;
+        applyButton.active = canSend();
+        overwriteButton.visible = conflict;
+        overwriteButton.active = canSend();
+        loadButton.visible = conflict;
+        loadButton.active = sent == null;
     }
 
     private boolean isChanged() {
-        return !text.equals(applied) && !text.equals(sent);
+        return !text.equals(original) && !text.equals(sent);
     }
 
     @Override
@@ -169,17 +210,22 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         if (ticksUntilNextRequest > 0) {
             ticksUntilNextRequest--;
         }
+        // The server sends its answer before the program, even if someone else has changed it again meanwhile.
         if (menu.replyNumber() != lastReplyNumber) {
             lastReplyNumber = menu.replyNumber();
             if (menu.reply() != ControllerMenu.Reply.ACCEPTED) {
                 refusal = menu.reply();
             } else if (sent != null) {
-                setApplied(sent, ControllerBlockEntity.nextRevision(appliedRevision));
+                original = sent;
+                conflict = false;
             }
             sent = null;
         }
-        updateApplyButton();
-        editor.mark(mistake != null || !text.equals(applied) ? mistake : menu.fault().orElse(null));
+        if (menu.program() != shown) {
+            follow(menu.program());
+        }
+        updateButtons();
+        editor.mark(mistake != null || !text.equals(shown.source()) ? mistake : menu.fault().orElse(null));
     }
 
     @Override
@@ -227,8 +273,8 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     }
 
     private Component message() {
-        if (isOutdated()) {
-            return text("outdated");
+        if (conflict && sent == null) {
+            return text("conflict");
         }
         if (mistake != null) {
             return describe(mistake);
@@ -249,10 +295,10 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     /** The colors for which the program waits. */
     private Component missingChannels() {
         List<Component> colors = new ArrayList<>();
-        if (appliedProgram != null) {
-            List<Program.Connection> inputs = appliedProgram.inputs();
+        if (shownProgram != null) {
+            List<Program.Connection> inputs = shownProgram.inputs();
             for (int i = 0; i < inputs.size(); i++) {
-                if (appliedProgram.needs(i) && !menu.hasSignal(inputs.get(i).channel())) {
+                if (shownProgram.needs(i) && !menu.hasSignal(inputs.get(i).channel())) {
                     colors.add(colorName(inputs.get(i)));
                 }
             }
@@ -265,7 +311,7 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
     }
 
     private int messageColor() {
-        if (isOutdated() || mistake != null || refusal != null) {
+        if (conflict && sent == null || mistake != null || refusal != null) {
             return BAD_COLOR;
         }
         if (sent != null || isChanged()) {
@@ -312,11 +358,11 @@ public final class ControllerScreen extends AbstractContainerScreen<ControllerMe
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
-    /** The player goes on typing after a click on "Save and Run", so the button must not keep the focus. */
+    /** The player goes on typing after a click on "Save and Run", so the buttons must not keep the focus. */
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean handled = super.mouseClicked(mouseX, mouseY, button);
-        if (getFocused() == applyButton) {
+        if (getFocused() instanceof Button) {
             setFocused(editor);
         }
         return handled;

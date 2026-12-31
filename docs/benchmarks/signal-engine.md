@@ -30,8 +30,9 @@ It takes about a minute. Close other programs first, and compare only results fr
 | load the whole factory | An empty engine receives all blocks in one tick |
 
 Each time covers the edits and the complete step after them, including all devices that run in it.
-"Ticks" is the number of game ticks over which the mod would spread that step, at its limit of
-10,000 units of work per tick. "Max tick" is the longest single one, without the time for handing over
+"Ticks" is the number of game ticks over which the mod would spread that step, at the limit of
+10,000 units of work per tick that it had until M008. Since M009 the limit is 20,000, so all numbers of ticks above 1 are
+about twice as high as they would be now. "Max tick" is the longest single one, without the time for handing over
 the edits.
 
 Each size runs in 5 fresh JVMs, each with a warm-up before the measurement. The signals at
@@ -233,7 +234,8 @@ The times are medians for one complete step. "Ticks" is the number of ticks over
 spread.
 
 - 100 busy controllers with typical programs run at full speed. With 1,000, each of them scans only
-  every fourth tick, and all signals of the dimension slow down with them.
+  every fourth tick, and all signals of the dimension slow down with them. With the limit of M009, it would be every second
+  tick. That is calculated and not measured.
 - A tick that is full of programs has a median of 0.11 to 0.31 ms, whatever they calculate. In both rounds
   together, a unit took 9 to 31 ns. Splitting the large factory takes about 22 ns per
   unit: 190 µs for 8,461 units.

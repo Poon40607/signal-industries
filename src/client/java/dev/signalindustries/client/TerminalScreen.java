@@ -22,10 +22,12 @@ import dev.signalindustries.network.ModNetworking;
 import dev.signalindustries.network.TerminalUpdatePayload.Alarms;
 import dev.signalindustries.network.TerminalUpdatePayload.Device;
 import dev.signalindustries.network.TerminalUpdatePayload.Plant;
+import dev.signalindustries.signal.DeviceChange;
 import dev.signalindustries.signal.DeviceSettings;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -91,6 +93,10 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private LossReaction lossReaction = LossReaction.OFF;
     private boolean onDashboard;
 
+    /** The server has not answered the last request yet. */
+    private boolean waiting;
+    /** What the player has saved with it. */
+    private DeviceChange sent = DeviceChange.NOTHING;
     private int ticksUntilNextRequest;
     private int lastReplyNumber;
     /** The last answer, if it was a refusal. */
@@ -275,6 +281,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         selected = device;
         selectedOnDashboard = device != null && menu.plant().dashboard().contains(device.pos());
         refusal = null;
+        sent = DeviceChange.NOTHING;
         manual = "";
         showSettings();
     }
@@ -282,30 +289,39 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     /** Replaces what the player has typed by the settings that the device has. */
     private void showSettings() {
         name = selected == null ? "" : selected.name();
-        low = selected == null || selected.low() == AlarmLimits.NONE.low() ? "" : String.valueOf(selected.low());
-        high = selected == null || selected.high() == AlarmLimits.NONE.high() ? "" : String.valueOf(selected.high());
+        low = selected == null ? "" : limit(selected.low(), AlarmLimits.NONE.low());
+        high = selected == null ? "" : limit(selected.high(), AlarmLimits.NONE.high());
         lossReaction = selected == null ? LossReaction.OFF : selected.lossReaction();
         onDashboard = selectedOnDashboard;
+        fillWidgets();
+    }
+
+    private void fillWidgets() {
         if (widgets != null) {
-            // The boxes report each new text, so the fields have to be complete before.
-            String[] values = {name, low, high, manual};
-            widgets.name.setValue(values[0]);
-            widgets.low.setValue(values[1]);
-            widgets.high.setValue(values[2]);
-            widgets.manual.setValue(values[3]);
-            widgets.name.moveCursorToStart(false);
+            fill(widgets.name, name);
+            fill(widgets.low, low);
+            fill(widgets.high, high);
+            fill(widgets.manual, manual);
             widgets.lossReaction.setValue(lossReaction);
             widgets.onDashboard.setValue(onDashboard);
             updateWidgets();
         }
     }
 
-    /** The server has sent a new list of devices. What the player is typing stays. */
+    /** Leaves the cursor where it is if the box has this text already. */
+    private static void fill(EditBox box, String text) {
+        if (!box.getValue().equals(text)) {
+            box.setValue(text);
+            box.moveCursorToStart(false);
+        }
+    }
+
+    /** The server has sent a new list of devices. What the player has changed stays, and the rest follows the server. */
     private void updateSelected() {
         if (selected == null) {
             return;
         }
-        boolean changed = isChanged();
+        DeviceChange typed = changes();
         int index = menu.indexOf(selected.pos());
         if (index < 0) {
             select(null);
@@ -313,15 +329,38 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         }
         selected = menu.plant().devices().get(index);
         selectedOnDashboard = menu.plant().dashboard().contains(selected.pos());
-        if (!changed) {
-            showSettings();
-        }
+        followServer(typed);
     }
 
-    private boolean isChanged() {
-        return selected != null && (!name.equals(selected.name()) || onDashboard != selectedOnDashboard
-            || lossReaction != selected.lossReaction()
-            || number(low, AlarmLimits.NONE.low()) != selected.low() || number(high, AlarmLimits.NONE.high()) != selected.high());
+    /** @param typed what the player has changed; everything else becomes as the server knows it */
+    private void followServer(DeviceChange typed) {
+        TerminalMenu.Reply answer = refusal;
+        name = typed.name().isPresent() ? name : selected.name();
+        low = typed.low().isPresent() ? low : limit(selected.low(), AlarmLimits.NONE.low());
+        high = typed.high().isPresent() ? high : limit(selected.high(), AlarmLimits.NONE.high());
+        lossReaction = typed.lossReaction().orElse(selected.lossReaction());
+        onDashboard = typed.onDashboard().orElse(selectedOnDashboard);
+        fillWidgets();
+        // The boxes take it for typing, but the player has not read the answer yet.
+        refusal = answer;
+    }
+
+    /** What is not as the server knows it. */
+    private DeviceChange changes() {
+        if (selected == null) {
+            return DeviceChange.NOTHING;
+        }
+        return new DeviceChange(
+            Optional.of(name).filter(value -> !value.equals(selected.name())),
+            Optional.of(number(low, AlarmLimits.NONE.low())).filter(value -> value != selected.low()),
+            Optional.of(number(high, AlarmLimits.NONE.high())).filter(value -> value != selected.high()),
+            Optional.of(lossReaction).filter(value -> value != selected.lossReaction()),
+            Optional.of(onDashboard).filter(value -> value != selectedOnDashboard));
+    }
+
+    /** An empty box means that there is no limit. */
+    private static String limit(int value, int none) {
+        return value == none ? "" : String.valueOf(value);
     }
 
     /** An empty box stands for this default. Limits of 5 digits always fit into an int. */
@@ -354,14 +393,15 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         widgets.lossReaction.visible = block != null && block.isReceiver();
         widgets.onDashboard.visible = isConnected;
         widgets.save.visible = isConnected;
-        widgets.save.active = ticksUntilNextRequest == 0 && isChanged() && hasValidLimits();
+        boolean canSend = !waiting && ticksUntilNextRequest == 0;
+        widgets.save.active = canSend && !changes().isEmpty() && hasValidLimits();
         widgets.manual.visible = block != null;
         widgets.setManual.visible = block != null;
-        widgets.setManual.active = ticksUntilNextRequest == 0 && !manual.isEmpty() && !isTooLarge(manual);
+        widgets.setManual.active = canSend && !manual.isEmpty() && !isTooLarge(manual);
         widgets.setAutomatic.visible = block != null;
-        widgets.setAutomatic.active = ticksUntilNextRequest == 0 && selectedReading().isManual();
+        widgets.setAutomatic.active = canSend && selectedReading().isManual();
         widgets.forget.visible = selected != null && !isConnected;
-        widgets.forget.active = ticksUntilNextRequest == 0;
+        widgets.forget.active = canSend;
         arrangeWidgets();
     }
 
@@ -370,16 +410,22 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         if (ticksUntilNextRequest > 0) {
             ticksUntilNextRequest--;
         }
-        if (menu.replyNumber() != lastReplyNumber) {
-            lastReplyNumber = menu.replyNumber();
-            refusal = menu.reply() == TerminalMenu.Reply.ACCEPTED ? null : menu.reply();
-        }
         if (menu.plant() != shownPlant) {
             shownPlant = menu.plant();
             updateSelected();
             if (page == Page.DEVICES) {
                 fillDeviceList();
             }
+        }
+        if (menu.replyNumber() != lastReplyNumber) {
+            lastReplyNumber = menu.replyNumber();
+            waiting = false;
+            refusal = menu.reply() == TerminalMenu.Reply.ACCEPTED ? null : menu.reply();
+            if (refusal == null && selected != null) {
+                // Someone else may have changed it again already, so what is saved is not the player's text any more.
+                followServer(changes().without(sent));
+            }
+            sent = DeviceChange.NOTHING;
         }
         if (menu.alarms() != shownAlarms) {
             shownAlarms = menu.alarms();
@@ -400,8 +446,11 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         // As the server will do it, so that the box shows what is saved.
         name = DeviceSettings.correctName(name);
         widgets.name.setValue(name);
-        send(new ConfigureDevicePayload(menu.containerId, selected.pos(), name, number(low, AlarmLimits.NONE.low()),
-            number(high, AlarmLimits.NONE.high()), lossReaction, onDashboard));
+        DeviceChange changes = changes();
+        if (!changes.isEmpty()) {
+            sent = changes;
+            send(new ConfigureDevicePayload(menu.containerId, selected.pos(), changes));
+        }
     }
 
     private void forget() {
@@ -420,8 +469,8 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
     private void send(CustomPacketPayload request) {
         refusal = null;
-        // The server measures the time as well, but may run a little later than this client.
-        ticksUntilNextRequest = ModNetworking.REQUEST_INTERVAL + 5;
+        waiting = true;
+        ticksUntilNextRequest = ModNetworking.TICKS_BETWEEN_REQUESTS;
         ClientPlayNetworking.send(request);
         updateWidgets();
     }

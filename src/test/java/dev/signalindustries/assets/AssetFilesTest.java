@@ -110,7 +110,8 @@ class AssetFilesTest {
             names("terminal.alarm.", Alarm.LOW, Alarm.HIGH, Alarm.STOPPED, Alarm.NO_SIGNAL, Alarm.NOT_CONNECTED, Alarm.FAILED),
             names("terminal.without_signal.", LossReaction.values()),
             names("terminal.refused.", TerminalMenu.Reply.INVALID, TerminalMenu.Reply.NOT_CONNECTED,
-                TerminalMenu.Reply.CONNECTED, TerminalMenu.Reply.DASHBOARD_FULL, TerminalMenu.Reply.TOO_FAST)
+                TerminalMenu.Reply.CONNECTED, TerminalMenu.Reply.DASHBOARD_FULL, TerminalMenu.Reply.TOO_FAST,
+                TerminalMenu.Reply.PROTECTED)
         ).flatMap(names -> names);
     }
 

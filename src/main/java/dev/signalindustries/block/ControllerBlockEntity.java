@@ -32,14 +32,12 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>Clients do not know anything of this until they open the screen.
  */
-public final class ControllerBlockEntity extends BlockEntity implements ExtendedScreenHandlerFactory<ControllerMenu.Opening> {
+public final class ControllerBlockEntity extends BlockEntity implements ExtendedScreenHandlerFactory<ControllerMenu.Version> {
     /** Saved with the program, so that a later version of the mod can convert older ones. */
     private static final int DATA_VERSION = 2;
     private static final String PROGRAM_TAG = "program";
     /** Version 1 did not have it. The program then starts from the beginning. */
     private static final String STATE_TAG = "state";
-    /** Fits into the 16 bits that Minecraft sends for a number in a menu. */
-    private static final int REVISIONS = 1 << 15;
 
     private String source = "";
     /** Null if the text is empty or has a mistake. */
@@ -69,8 +67,8 @@ public final class ControllerBlockEntity extends BlockEntity implements Extended
         return revision;
     }
 
-    public static int nextRevision(int revision) {
-        return (revision + 1) % REVISIONS;
+    public ControllerMenu.Version version() {
+        return new ControllerMenu.Version(source, revision);
     }
 
     /** The program with its current values. Null if there is no program or if its text has a mistake. */
@@ -115,7 +113,7 @@ public final class ControllerBlockEntity extends BlockEntity implements Extended
             }
         }
         notedState = run == null ? null : run.state();
-        revision = nextRevision(revision);
+        revision++;
         // There is no part yet while the chunk is loading. The part asks for the program then.
         ControllerPart part = part();
         if (part != null) {
@@ -184,11 +182,11 @@ public final class ControllerBlockEntity extends BlockEntity implements Extended
 
     @Override
     public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
-        return new ControllerMenu(containerId, this);
+        return new ControllerMenu(containerId, this, (ServerPlayer) player);
     }
 
     @Override
-    public ControllerMenu.Opening getScreenOpeningData(ServerPlayer player) {
-        return new ControllerMenu.Opening(source, revision);
+    public ControllerMenu.Version getScreenOpeningData(ServerPlayer player) {
+        return version();
     }
 }

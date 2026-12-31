@@ -55,6 +55,9 @@ dependencies {
     testImplementation sourceSets.benchmark.output
     gametestImplementation sourceSets.benchmark.output
 
+    // For the multiplayer test. The JAR contains its modules, so they are not needed separately.
+    productionRuntimeMods("net.fabricmc.fabric-api:fabric-api:${fabric_api_version}") { transitive = false }
+
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -104,4 +107,125 @@ tasks.register('programBenchmark', JavaExec) {
     classpath = sourceSets.benchmark.runtimeClasspath
     mainClass = 'dev.signalindustries.benchmark.ProgramBenchmark'
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+// A dedicated server and two clients with the built JAR. See README.md.
+sourceSets {
+    multiplayer {
+        compileClasspath += sourceSets.client.compileClasspath + sourceSets.client.output
+    }
+}
+
+def multiplayerJar = tasks.register('multiplayerJar', Jar) {
+    from sourceSets.multiplayer.output
+    archiveBaseName = 'multiplayer-test'
+    archiveClassifier = 'dev'
+    destinationDirectory = layout.buildDirectory.dir('multiplayer')
+}
+
+def remapMultiplayerJar = tasks.register('remapMultiplayerJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = multiplayerJar.flatMap { it.archiveFile }
+    classpath.from sourceSets.multiplayer.compileClasspath
+    addNestedDependencies = false
+    archiveBaseName = 'multiplayer-test'
+    destinationDirectory = layout.buildDirectory.dir('multiplayer')
+}
+
+def multiplayerFolder = layout.projectDirectory.dir('run/multiplayer')
+
+def prepareMultiplayerTest = tasks.register('prepareMultiplayerTest') {
+    def files = project.services.get(FileSystemOperations)
+    def templates = layout.projectDirectory.dir('src/multiplayer/run')
+    def folder = multiplayerFolder
+    def workers = gradle.startParameter.maxWorkerCount
+    doLast {
+        def eula = folder.file('server/eula.txt').asFile
+        if (!eula.exists() || !eula.text.contains('eula=true')) {
+            throw new GradleException("The multiplayer test needs a dedicated server. Read https://aka.ms/MinecraftEULA, " +
+                "and if you agree, write \"eula=true\" into $eula.")
+        }
+        if (workers < 5) {
+            throw new GradleException('The multiplayer test runs five programs side by side. Start Gradle with "--max-workers=5".')
+        }
+        // One call for everything, because each call replaces the one before.
+        files.delete {
+            delete(['server/world', 'server/results.txt', 'server/expected.properties', 'fabric/result.txt', 'vanilla/result.txt',
+                    'server/logs', 'alice/logs', 'bob/logs'].collect { folder.file(it) })
+        }
+        files.copy {
+            into folder
+            from(templates.file('server.properties')) { into 'server' }
+            ['alice', 'bob', 'fabric', 'vanilla'].each { client ->
+                from(templates.file('options.txt')) { into client }
+            }
+        }
+    }
+}
+
+// Alice and Bob stay while the server restarts. They connect again by themselves.
+def multiplayerServers = ['first', 'afterStop', 'afterCrash'].collect { start ->
+    tasks.register("multiplayerServer${start.capitalize()}", net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+        dependsOn prepareMultiplayerTest
+        installerVersion = project.fabric_installer_version
+        installPropertiesJar = layout.buildDirectory.file("multiplayer/server-${start}.jar")
+        runDir = multiplayerFolder.dir('server')
+        mods.from remapMultiplayerJar
+        // Without this, Fabric shows an error in a window and waits for a click, and the test never ends.
+        jvmArgs.addAll '-Xmx2g', '-Djava.awt.headless=true', "-Dmultiplayer.start=$start"
+    }
+}
+multiplayerServers[1].configure { mustRunAfter multiplayerServers[0] }
+multiplayerServers[2].configure { mustRunAfter multiplayerServers[1] }
+
+def multiplayerClients = ['Alice', 'Bob', 'Fabric', 'Vanilla'].collect { name ->
+    tasks.register("multiplayer$name", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+        dependsOn prepareMultiplayerTest
+        runDir = multiplayerFolder.dir(name.toLowerCase())
+        // Two clients try to join without the mod, one of them even without Fabric API.
+        if (name == 'Fabric') {
+            mods.setFrom(configurations.productionRuntimeMods)
+        } else if (name == 'Vanilla') {
+            mods.setFrom()
+        }
+        mods.from remapMultiplayerJar
+        jvmArgs.add '-Xmx2g'
+        programArgs.addAll '--username', name
+    }
+}
+
+tasks.register('multiplayerTest') {
+    group = 'verification'
+    description = 'Starts a dedicated server and real clients on this computer and lets two players play. Takes some minutes.'
+    dependsOn multiplayerServers, multiplayerClients
+    def folder = multiplayerFolder
+    doLast {
+        def results = folder.file('server/results.txt').asFile.readLines('UTF-8')
+        def problems = results.findAll { it.startsWith('FAILED') }
+        if (!results.any { it.contains('Both players quit') }) {
+            problems << 'FAILED The test did not reach its end.'
+        }
+        ['fabric', 'vanilla'].each { client ->
+            def result = folder.file("$client/result.txt").asFile
+            def text = result.exists() ? result.getText('UTF-8') : 'nothing'
+            println "The client \"$client\" without the mod sees: $text"
+            if (!text.contains('Signal Industries')) {
+                problems << "FAILED The client \"$client\" is not told that it needs the mod: $text".toString()
+            }
+        }
+        ['server', 'alice', 'bob'].each { side ->
+            // Minecraft also keeps a folder here, and packs the log of the previous start.
+            folder.dir("$side/logs").asFile.listFiles().findAll { it.file }.each { log ->
+                def input = log.name.endsWith('.gz') ? new java.util.zip.GZIPInputStream(log.newInputStream()) : log.newInputStream()
+                input.eachLine('UTF-8') { line ->
+                    if (line.contains('at dev.signalindustries.') && !line.contains('.multiplayer.')) {
+                        problems << "FAILED Exception in the log of $side: ${line.strip()}".toString()
+                    }
+                }
+            }
+        }
+        println "${results.count { it.startsWith('ok') }} checks passed, ${problems.size()} failed."
+        if (problems) {
+            throw new GradleException(problems.join('\n'))
+        }
+    }
 }

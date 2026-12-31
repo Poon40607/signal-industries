@@ -49,6 +49,13 @@ final class ProgramEditor extends MultiLineEditBox {
         setScrollAmount(0);
     }
 
+    /** Shows another version of the same program, so the lines on the screen should stay where they are. */
+    void replace(String text) {
+        double scrolled = scrollAmount();
+        setValue(text);
+        setScrollAmount(scrolled);
+    }
+
     /** Repeats the calculation of the vanilla class, which keeps the result to itself. */
     private void layOut(String text) {
         rows.clear();

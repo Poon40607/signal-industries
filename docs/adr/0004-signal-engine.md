@@ -82,7 +82,7 @@ one change exceeds the work limit of a tick five times over.
 
 - The engine does not know about blocks or chunks. M003 has to turn block changes, chunk loads and
   chunk unloads into edits, and use one engine per dimension. A `maxWork` of 10,000 is a reasonable
-  start.
+  start. Since M009 it is 20,000, see [ADR 14](0014-several-players.md).
 - A cable in an unloaded chunk is the same as a removed cable. Signals that depended on it drop to
   0. Since M008 they have no signal instead, see [ADR 12](0012-lost-signals.md).
 - All networks of an engine share the limit, so one enormous network delays the others while it is

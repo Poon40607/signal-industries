@@ -52,8 +52,8 @@ so programs can be moved and, in creative mode, copied.
 
 ### The screen gets the text once and then only numbers
 
-Fabric's extended screen handler sends the text when the screen opens. Status, signals and the place of a
-fault are menu data, which Minecraft sends only to players with the open screen and only when a value
+Fabric's extended screen handler sends the text when the screen opens. Since M009 it is also sent when it changes, see
+[ADR 14](0014-several-players.md). Status, signals and the place of a fault are menu data, which Minecraft sends only to players with the open screen and only when a value
 changes.
 
 ### One packet, checked on the server
@@ -67,7 +67,7 @@ it only if all of these are true:
 | The text has at most 8192 characters | Checked while reading, before the text is stored |
 | The player has this menu open and its block still exists | The screen may have been closed meanwhile |
 | The player is near enough and may build | Vanilla rules for containers; adventure mode cannot edit |
-| The last request was at least 10 ticks ago | Compiling is the most expensive thing a client can ask for |
+| There are not too many requests, see [ADR 14](0014-several-players.md) | Compiling is the most expensive thing a client can ask for |
 | Nobody has changed the program meanwhile | Two players would overwrite each other unseen |
 | The text compiles | The editor checks this too, but a modified client does not |
 
@@ -76,7 +76,7 @@ Otherwise the old program keeps running. The player gets the reason in the last 
 ## Consequences
 
 - An invalid program cannot be saved as a draft. Closing the editor with unsaved changes asks first.
-- If someone else changes the program, the player has to open the screen again. There is no merging.
+- If someone else changes the program, the player chooses one of the two versions. There is no merging. See [ADR 14](0014-several-players.md).
 - The ids `programmable_controller`, `program` and `apply_program`, the property `status` and the words of
   the language are now part of saved worlds or of the network protocol.
 - Protection mods that block the use of a block also protect the controller, because the screen opens

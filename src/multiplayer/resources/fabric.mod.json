@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "signal_industries_multiplayer",
+  "version": "1.0.0",
+  "name": "Signal Industries Multiplayer Test",
+  "environment": "*",
+  "entrypoints": {
+    "server": [
+      "dev.signalindustries.multiplayer.TestServer"
+    ],
+    "client": [
+      "dev.signalindustries.multiplayer.TestClient"
+    ]
+  }
+}

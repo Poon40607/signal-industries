@@ -37,8 +37,11 @@ import org.jetbrains.annotations.Nullable;
  * about a position in an unloaded chunk would load that chunk. See docs/adr/0005-signal-blocks.md.
  */
 public final class LevelSignals {
-    /** Usually takes 0.2 to 0.6 ms on the development machine; see docs/benchmarks/signal-engine.md. */
-    private static final int MAX_WORK_PER_TICK = 10_000;
+    /**
+     * Enough for one step per tick at the supported size, even while players build. With less, a step would take two
+     * ticks, and all programs and timers would run slowly. See docs/benchmarks/multiplayer.md.
+     */
+    private static final int MAX_WORK_PER_TICK = 20_000;
     /** Blocks, for the searches of all terminals together. About 1 ms; see docs/benchmarks/scada-terminal.md. */
     private static final int MAX_SEARCHED_BLOCKS_PER_TICK = 2_000;
 

@@ -5,9 +5,11 @@ import static dev.signalindustries.gametest.TestWorld.assertNoSignal;
 import static dev.signalindustries.gametest.TestWorld.assertTicking;
 import static dev.signalindustries.gametest.TestWorld.device;
 import static dev.signalindustries.gametest.TestWorld.remoteChunk;
+import static dev.signalindustries.gametest.TestWorld.takePackets;
+import static dev.signalindustries.gametest.TestWorld.waitForNextRequest;
 
-import dev.signalindustries.block.ControllerBlock.Status;
 import dev.signalindustries.block.ControllerBlock;
+import dev.signalindustries.block.ControllerBlock.Status;
 import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.block.FluidTankBlockEntity;
 import dev.signalindustries.block.LevelDeviceBlock;
@@ -18,10 +20,12 @@ import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramError;
 import dev.signalindustries.core.signal.AnalogSignal;
 import dev.signalindustries.core.signal.ReceivedSignal;
-import dev.signalindustries.menu.ControllerMenu.Reply;
 import dev.signalindustries.menu.ControllerMenu;
+import dev.signalindustries.menu.ControllerMenu.Reply;
+import dev.signalindustries.menu.ControllerMenu.Version;
 import dev.signalindustries.network.ApplyProgramPayload;
 import dev.signalindustries.network.ModNetworking;
+import dev.signalindustries.network.ProgramPayload;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.registry.ModComponents;
 import dev.signalindustries.signal.LevelSignals;
@@ -45,6 +49,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -153,7 +159,7 @@ public final class ControllerGameTest implements FabricGameTest {
         helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
         helper.setBlock(WEST, ModBlocks.SIGNAL_TEST_BLOCK);
         place(helper, CONTROLLER, "");
-        ControllerMenu menu = new ControllerMenu(1, controller(helper));
+        ControllerMenu menu = new ControllerMenu(1, controller(helper), null);
         helper.startSequence()
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> assertStatus(helper, menu, Status.EMPTY))
@@ -182,7 +188,7 @@ public final class ControllerGameTest implements FabricGameTest {
         helper.setBlock(WEST, device(ModBlocks.SIGNAL_TEST_BLOCK, 1, DyeColor.WHITE));
         helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
         place(helper, CONTROLLER, DIVIDE);
-        ControllerMenu menu = new ControllerMenu(1, controller(helper));
+        ControllerMenu menu = new ControllerMenu(1, controller(helper), null);
         helper.startSequence()
             .thenIdle(SETTLE_TICKS)
             .thenExecute(() -> {
@@ -223,7 +229,7 @@ public final class ControllerGameTest implements FabricGameTest {
         helper.setBlock(EAST, ModBlocks.SIGNAL_CABLE);
         place(helper, CONTROLLER, "input a = white\ninput extra = red\noutput b = blue\nvar n = 0\nn = n + 1\n"
             + "if missing extra then b = n else b = 0 end");
-        ControllerMenu menu = new ControllerMenu(1, controller(helper));
+        ControllerMenu menu = new ControllerMenu(1, controller(helper), null);
         int[] before = new int[1];
         helper.startSequence()
             // Nobody sends on red, but the program can do without it.
@@ -518,57 +524,116 @@ public final class ControllerGameTest implements FabricGameTest {
         ControllerMenu menu = (ControllerMenu) player.containerMenu;
         int id = menu.containerId;
         int first = controller(helper).revision();
-        helper.assertValueEqual(menu.revision(), first, "revision in the menu");
+        helper.assertValueEqual(menu.program(), new Version("", first), "program in the menu");
 
-        helper.startSequence()
-            .thenExecute(() -> {
-                ModNetworking.receive(new ApplyProgramPayload(id + 1, first, INVERT), player);
-                assertUnchanged(helper, menu, "", Reply.NONE);
-                ModNetworking.receive(new ApplyProgramPayload(id, first, INVERT), player);
-                assertUnchanged(helper, menu, INVERT, Reply.ACCEPTED);
-                helper.assertValueEqual(menu.revision(), ControllerBlockEntity.nextRevision(first), "new revision");
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), DIVIDE), player);
-                assertUnchanged(helper, menu, INVERT, Reply.TOO_FAST);
-            })
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> {
-                ModNetworking.receive(new ApplyProgramPayload(id, first, DIVIDE), player);
-                assertUnchanged(helper, menu, INVERT, Reply.OUTDATED);
-            })
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> {
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), WRONG), player);
-                assertUnchanged(helper, menu, INVERT, Reply.INVALID);
-                helper.assertBlockProperty(CONTROLLER, ControllerBlock.STATUS, Status.RUNNING);
-                // Refused programs cost the server as much as accepted ones, so they count as well.
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), DIVIDE), player);
-                assertUnchanged(helper, menu, INVERT, Reply.TOO_FAST);
-            })
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> {
-                // Within one tick, because the server closes the menu in the next one.
-                int replies = menu.replyNumber();
-                player.getAbilities().mayBuild = false;
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), DIVIDE), player);
-                player.getAbilities().mayBuild = true;
-                Vec3 position = player.position();
-                player.setPos(position.add(0, 20, 0));
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), DIVIDE), player);
-                player.setPos(position);
-                assertUnchanged(helper, menu, INVERT, Reply.TOO_FAST);
-                helper.assertValueEqual(menu.replyNumber(), replies, "number of replies");
+        ModNetworking.receive(new ApplyProgramPayload(id + 1, first, INVERT), player);
+        assertUnchanged(helper, menu, "", Reply.NONE);
+        ModNetworking.receive(new ApplyProgramPayload(id, first, INVERT), player);
+        assertUnchanged(helper, menu, INVERT, Reply.ACCEPTED);
+        int second = controller(helper).revision();
+        helper.assertTrue(second != first, "the program has the same revision as before");
+        ModNetworking.receive(new ApplyProgramPayload(id, first, DIVIDE), player);
+        assertUnchanged(helper, menu, INVERT, Reply.OUTDATED);
+        ModNetworking.receive(new ApplyProgramPayload(id, second, WRONG), player);
+        assertUnchanged(helper, menu, INVERT, Reply.INVALID);
+        // Refused programs cost the server as much as accepted ones, so they count as well.
+        ModNetworking.receive(new ApplyProgramPayload(id, second, DIVIDE), player);
+        assertUnchanged(helper, menu, INVERT, Reply.TOO_FAST);
 
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), " "), player);
-                assertUnchanged(helper, menu, " ", Reply.ACCEPTED);
-            })
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> {
-                player.closeContainer();
-                ModNetworking.receive(new ApplyProgramPayload(id, menu.revision(), DIVIDE), player);
-                assertUnchanged(helper, menu, " ", Reply.ACCEPTED);
-                player.server.getPlayerList().remove(player);
-            })
-            .thenSucceed();
+        waitForNextRequest();
+        // Within one tick, because the server closes the menu in the next one.
+        int replies = menu.replyNumber();
+        player.getAbilities().mayBuild = false;
+        ModNetworking.receive(new ApplyProgramPayload(id, second, DIVIDE), player);
+        player.getAbilities().mayBuild = true;
+        Vec3 position = player.position();
+        player.setPos(position.add(0, 20, 0));
+        ModNetworking.receive(new ApplyProgramPayload(id, second, DIVIDE), player);
+        player.setPos(position);
+        assertUnchanged(helper, menu, INVERT, Reply.TOO_FAST);
+        helper.assertValueEqual(menu.replyNumber(), replies, "number of replies");
+
+        ModNetworking.receive(new ApplyProgramPayload(id, second, " "), player);
+        assertUnchanged(helper, menu, " ", Reply.ACCEPTED);
+        waitForNextRequest();
+        player.closeContainer();
+        ModNetworking.receive(new ApplyProgramPayload(id, controller(helper).revision(), DIVIDE), player);
+        assertUnchanged(helper, menu, " ", Reply.ACCEPTED);
+        player.server.getPlayerList().remove(player);
+        helper.succeed();
+    }
+
+    /** One of them saves, the second one has to decide, and the third one only watches. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void nobodyOverwritesAnUnknownProgram(GameTestHelper helper) {
+        place(helper, CONTROLLER, "# 0");
+        ControllerMenu alice = new ControllerMenu(1, controller(helper), null);
+        ControllerMenu bob = new ControllerMenu(2, controller(helper), null);
+        ControllerMenu carol = new ControllerMenu(3, controller(helper), null);
+        int known = bob.program().revision();
+        for (ControllerMenu menu : List.of(alice, bob, carol)) {
+            helper.assertValueEqual(menu.nextProgram(), Optional.empty(), "news without a change");
+        }
+
+        alice.apply(known, "# Alice 1");
+        assertUnchanged(helper, alice, "# Alice 1", Reply.ACCEPTED);
+        // Bob's request was already on its way.
+        bob.apply(known, "# Bob 1");
+        assertUnchanged(helper, bob, "# Alice 1", Reply.OUTDATED);
+        for (ControllerMenu menu : List.of(alice, bob, carol)) {
+            Version news = menu.nextProgram().orElseThrow();
+            helper.assertValueEqual(news, new Version("# Alice 1", controller(helper).revision()), "news");
+            helper.assertValueEqual(menu.program(), news, "program in the menu");
+            helper.assertValueEqual(menu.nextProgram(), Optional.empty(), "the same news again");
+        }
+
+        // While Bob thinks about it, the program changes once more. He has not seen this one.
+        int seen = bob.program().revision();
+        alice.apply(seen, "# Alice 2");
+        bob.apply(seen, "# Bob 1");
+        assertUnchanged(helper, bob, "# Alice 2", Reply.OUTDATED);
+        bob.apply(bob.nextProgram().orElseThrow().revision(), "# Bob 1");
+        assertUnchanged(helper, bob, "# Bob 1", Reply.ACCEPTED);
+        for (ControllerMenu menu : List.of(alice, bob, carol)) {
+            helper.assertValueEqual(menu.nextProgram().orElseThrow().source(), "# Bob 1", "last program");
+        }
+
+        // Saving the same text starts the program again, so the others have to know it as well.
+        carol.apply(carol.program().revision(), "# Bob 1");
+        helper.assertTrue(alice.nextProgram().isPresent(), "the restart is no news");
+        helper.succeed();
+    }
+
+    /** With the menus of real players, the server sends the news by itself. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void openEditorsLearnOfChangesInTheNextTick(GameTestHelper helper) {
+        place(helper, CONTROLLER, "");
+        ServerPlayer player = playerAt(helper, CONTROLLER.above());
+        helper.useBlock(CONTROLLER, player);
+        ControllerMenu menu = (ControllerMenu) player.containerMenu;
+        controller(helper).setSource(INVERT);
+        menu.broadcastChanges();
+        helper.assertValueEqual(menu.program(), controller(helper).version(), "program in the menu");
+        takePackets(player);
+
+        // The screen has to know that a program is its own before the program arrives.
+        ModNetworking.receive(new ApplyProgramPayload(menu.containerId, controller(helper).revision(), DIVIDE), player);
+        helper.assertValueEqual(menu.reply(), Reply.ACCEPTED, "reply");
+        menu.broadcastChanges();
+        List<String> packets = takePackets(player).stream().map(packet -> switch (packet) {
+            case ClientboundContainerSetDataPacket data when data.getValue() == menu.replyNumber() -> "reply";
+            case ClientboundCustomPayloadPacket custom when custom.payload() instanceof ProgramPayload news
+                && news.equals(new ProgramPayload(menu.containerId, controller(helper).version())) -> "program";
+            default -> "";
+        }).filter(packet -> !packet.isEmpty()).toList();
+        helper.assertValueEqual(packets, List.of("reply", "program"), "packets");
+
+        ProgramPayload payload = new ProgramPayload(3, new Version("ก".repeat(Program.MAX_LENGTH), Integer.MIN_VALUE));
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        ProgramPayload.CODEC.encode(buffer, payload);
+        helper.assertValueEqual(ProgramPayload.CODEC.decode(buffer), payload, "longest news");
+        player.server.getPlayerList().remove(player);
+        helper.succeed();
     }
 
     /** Another controller at the same place is not the one that the player has opened. */
@@ -692,7 +757,6 @@ public final class ControllerGameTest implements FabricGameTest {
     private static void assertStatus(GameTestHelper helper, ControllerMenu menu, Status expected) {
         helper.assertBlockProperty(CONTROLLER, ControllerBlock.STATUS, expected);
         helper.assertValueEqual(menu.status(), expected, "status in the menu");
-        helper.assertValueEqual(menu.revision(), controller(helper).revision(), "revision in the menu");
     }
 
     private static void assertLoadsAs(GameTestHelper helper, CompoundTag saved, String program, Status status) {

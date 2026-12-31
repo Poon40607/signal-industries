@@ -32,6 +32,7 @@ takes several minutes.
 |---|---|
 | `.\gradlew.bat test` | Unit tests only; takes seconds |
 | `.\gradlew.bat runGameTest` | In-game tests on a headless server |
+| `.\gradlew.bat multiplayerTest` | A dedicated server and real clients, see [below](#multiplayer-test) |
 | `.\gradlew.bat runDatagen` | Rewrites `src/main/generated` after a datagen provider changes |
 | `python tools/generate_textures.py` | Redraws the block textures |
 | `.\gradlew.bat signalBenchmark` | Measures the signal engine with a large factory; see [the results](docs/benchmarks/signal-engine.md) |
@@ -56,8 +57,24 @@ The first server start stops and creates `run/eula.txt`. Read the
 The development client has no Minecraft account session, so to join with it, also set
 `online-mode=false` in `run/server.properties`. Do that only on a local test server.
 
+### Multiplayer test
+
+`.\gradlew.bat multiplayerTest` starts a dedicated server with the built JAR and two clients, Alice and Bob, who play by
+themselves: they build, change the same devices and programs, disconnect, die, and come back after the server was
+stopped and killed. Two more clients try to join without the mod. The test compares both clients with the server and takes
+about four minutes.
+
+- It opens four game windows. Do not click into them.
+- It needs `run/multiplayer/server/eula.txt` with `eula=true`. The test does not accept the EULA for you.
+- It runs five programs side by side, so it needs a computer with at least 5 processor threads and about 8 GB of free
+  memory. It is not part of `build`.
+- The server accepts connections from this computer only.
+- The very first run in a new folder can stop with a `TimeoutException`, because Minecraft unpacks its server while the clients
+  start. Run it again then.
+
 To play outside the development environment, put the JAR and Fabric API in the `mods` folder of a
-Fabric 1.21.1 installation. A dedicated server and every client that joins it both need the mod.
+Fabric 1.21.1 installation. A dedicated server and every client that joins it both need the same version of the mod. The server
+refuses other clients and says why.
 
 ## Try it
 

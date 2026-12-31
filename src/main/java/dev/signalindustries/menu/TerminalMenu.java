@@ -5,7 +5,6 @@ import dev.signalindustries.core.scada.AlarmLimits;
 import dev.signalindustries.core.scada.Reading;
 import dev.signalindustries.core.scada.Trend;
 import dev.signalindustries.core.signal.AnalogSignal;
-import dev.signalindustries.core.signal.LossReaction;
 import dev.signalindustries.network.ManualSignalPayload;
 import dev.signalindustries.network.TerminalUpdatePayload;
 import dev.signalindustries.network.TerminalUpdatePayload.Alarms;
@@ -15,6 +14,7 @@ import dev.signalindustries.network.TerminalUpdatePayload.Plant;
 import dev.signalindustries.network.TerminalUpdatePayload.Samples;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.registry.ModMenus;
+import dev.signalindustries.signal.DeviceChange;
 import dev.signalindustries.signal.DevicePart;
 import dev.signalindustries.signal.DeviceSettings;
 import dev.signalindustries.signal.LevelSignals;
@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -53,7 +54,9 @@ public final class TerminalMenu extends AbstractContainerMenu {
         /** The terminal cannot forget a device that is connected. */
         CONNECTED,
         DASHBOARD_FULL,
-        TOO_FAST
+        TOO_FAST,
+        /** Minecraft does not let this player change anything at the place of the device. */
+        PROTECTED
     }
 
     private final ContainerLevelAccess access;
@@ -248,15 +251,25 @@ public final class TerminalMenu extends AbstractContainerMenu {
     }
 
     /** Handles a request from the player who has this menu open. The caller has checked the player. */
-    public void configure(long device, String name, int low, int high, LossReaction lossReaction, boolean onDashboard) {
+    public void configure(long device, DeviceChange change) {
+        LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
+        DeviceSettings before = signals.settings(device);
+        int low = change.low().orElse(before.limits().low());
+        int high = change.high().orElse(before.limits().high());
+        // Each player may have changed one of them, and only together they are impossible.
         if (!AlarmLimits.areValid(low, high)) {
             reply(Reply.INVALID);
             return;
         }
-        LevelSignals signals = LevelSignals.of((ServerLevel) terminal.getLevel());
         boolean wasOnDashboard = terminal.dashboard().contains(device);
+        boolean onDashboard = change.onDashboard().orElse(wasOnDashboard);
         if (!terminal.isConnected(device) || !(signals.part(device) instanceof ObservedPart)) {
             reply(Reply.NOT_CONNECTED);
+            return;
+        }
+        // The dashboard belongs to the terminal and not to the device.
+        if (change.changesDevice() && isProtected(device)) {
+            reply(Reply.PROTECTED);
             return;
         }
         if (onDashboard && !wasOnDashboard && terminal.dashboard().size() == TerminalBlockEntity.MAX_DASHBOARD_SIZE) {
@@ -264,8 +277,8 @@ public final class TerminalMenu extends AbstractContainerMenu {
             return;
         }
         terminal.setOnDashboard(device, onDashboard);
-        signals.configure(device,
-            new DeviceSettings(name, new AlarmLimits(low, high), lossReaction, signals.settings(device).manualSignal()));
+        signals.configure(device, new DeviceSettings(change.name().orElse(before.name()), new AlarmLimits(low, high),
+            change.lossReaction().orElse(before.lossReaction()), before.manualSignal()));
         reply(Reply.ACCEPTED);
     }
 
@@ -293,11 +306,18 @@ public final class TerminalMenu extends AbstractContainerMenu {
             reply(Reply.INVALID);
         } else if (!terminal.isConnected(device) || !(signals.part(device) instanceof DevicePart)) {
             reply(Reply.NOT_CONNECTED);
+        } else if (isProtected(device)) {
+            reply(Reply.PROTECTED);
         } else {
             signals.configure(device, signals.settings(device).withManualSignal(
                 signal == ManualSignalPayload.AUTOMATIC ? null : new AnalogSignal(signal)));
             reply(Reply.ACCEPTED);
         }
+    }
+
+    /** Whether the player could not change this block by hand either, for example in the spawn protection. */
+    private boolean isProtected(long device) {
+        return player != null && !terminal.getLevel().mayInteract(player, BlockPos.of(device));
     }
 
     /** Minecraft closes the screen when this is false, for example because the player walked away. */

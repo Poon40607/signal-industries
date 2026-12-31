@@ -7,7 +7,8 @@ It finds all devices that are connected by cable, also those behind controllers 
 device appears within about three seconds. A terminal lists the nearest 1,000 devices and says so if
 there are more.
 
-Everyone who may build can use a terminal. In adventure mode it does not open.
+Everyone who may build can use a terminal. In adventure mode it does not open. Devices in the spawn protection of a server
+can be seen by everyone, but only operators can change them.
 
 ## Devices
 
@@ -33,6 +34,9 @@ manual signal, the line at the bottom shows what that number stands for.
 
 Choose "Save" or press Enter in one of the boxes. Names, limits and manual signals belong to the device,
 so all terminals of the plant show the same ones. They are lost when the device is broken or moved by a piston.
+
+Several players can work on the same device. "Save" changes only what you have changed yourself. If two players change the
+same setting, the last one counts.
 
 ## Machines without a signal
 

@@ -30,7 +30,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class LargeFactoryTest {
-    /** The limit that the mod uses in a world. */
+    /** Half of the limit that the mod uses in a world, because changes at the same time add up. */
     private static final int WORK_PER_TICK = 10_000;
     private static final int LOOP_CHANNEL = 8;
 

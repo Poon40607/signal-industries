@@ -12,11 +12,69 @@ Last updated: 2026-12-31
 | M006 PID controller | done, with the limitations below |
 | M007 SCADA interface | done, with the limitations below |
 | M008 Fault handling and persistence | done, with the limitations below |
-| M009 Multiplayer validation | not started |
+| M009 Multiplayer validation | done, with the limitations below |
 | M010 Performance profiling and release preparation | not started |
 
 The electric motor from the brief belongs to no milestone yet. The project owner decided to build it later,
 on its own.
+
+## M009: what was built
+
+The first test with a dedicated server and real clients, and fixes for what went wrong with more than one player. The
+project owner accepted the Minecraft EULA for local tests, and chose two automatic clients, a supported size of 10 players and
+1,000 devices, and that a player decides when someone else has changed the same program. The reasons are in
+[ADR 14](docs/adr/0014-several-players.md), and the measurements in [the results](docs/benchmarks/multiplayer.md).
+
+`gradlew multiplayerTest` starts the server and the clients with the built JAR. Alice and Bob click on real blocks and buttons.
+It is not part of `build`, because it opens windows and needs the EULA. See the [README](README.md#multiplayer-test).
+
+| Requirement | Where it is tested |
+|---|---|
+| Two players change one device, in every order | `TerminalGameTest`, `multiplayerTest` |
+| Two players change one program: follow, load, overwrite, changed again during the choice | `ControllerGameTest`, `multiplayerTest` |
+| Slow connections and slow servers refuse no honest player, and a flood is still limited | `RequestLimitTest`, `ControllerGameTest`, `multiplayerTest` |
+| Clients without the mod are refused with its name, with and without Fabric API | `multiplayerTest` |
+| Nobody controls a device in the spawn protection from outside, except operators | `TerminalGameTest`, `multiplayerTest` |
+| Blocks broken by one player while another one has their screen open | `multiplayerTest` |
+| Leaving, dying, changing the dimension and becoming a spectator with an open screen | `multiplayerTest` |
+| A plant far away, with nobody online, after a normal stop, and after the server was killed | `multiplayerTest` |
+| Ten players, 1,000 devices, 100 busy controllers, 10,000 cables | `ManyPlayersGameTest` |
+| The largest possible packets are below the limits of Minecraft | `TerminalGameTest`, `ControllerGameTest` |
+
+| Check | Result |
+|---|---|
+| `gradlew clean build` | passes: 524 unit tests, 108 game tests |
+| `gradlew multiplayerTest` | passes with the final code: all 97 checks |
+| The same scenarios with the code of M008 | fail at shared settings, manual mode, programs, the spawn protection and the slow server, as expected. Four more checks failed because of mistakes in the test, which are corrected |
+| 30 bugs seeded in the menus and the packets, on real servers | all caught, after the fixes below |
+| New buttons and texts in a real client | pictures of the choice between two programs, of a mistake during the choice and of a protected device look right in windows of 320 x 240 and 640 x 360, in English and Thai |
+| Ten players in the plant | 3.39 ms per tick on average, 7.78 ms in 99 of 100 ticks, every program at full speed |
+
+Problems found:
+
+- **Settings got lost.** "Save" sent every field of a device, so the second of two players restored old values without
+  noticing it. A request contains only the changed fields now.
+- **Programs got lost or were refused.** An open editor did not show that someone else had saved. Now it follows, or lets the
+  player choose.
+- **Honest players were refused on a slow server**, 3 of 6 saves at about 5 ticks per second. The limit counted ticks of the
+  server. It measures time now, and the screens wait for the answer.
+- **The spawn protection ended at the next terminal.** Every device in it could be switched from outside.
+- **Clients without the mod** were let in, or refused without the name of the mod.
+- **While someone was building in a large plant, all programs ran at 72% of their speed.** One step of the engine did not fit
+  into its limit of work per tick. Only the test with ten players showed it, and nothing in the game would have said so. The limit
+  is twice as high now.
+- **All terminals that were loaded together worked in the same tick**, which took up to 20 ms with ten of them. They take turns now.
+- Several checks of the new test were wrong at first, and not the mod. For example, the plant stood so close to the spawn that
+  Minecraft never unloaded it, and Bob was sent to a place in the Nether without any ground, where he fell while the test waited for
+  him. In one of several runs, Bob typed a name before the terminal had found the lamp again. Going away and coming back made
+  that happen every time, and with the corrected test it did not happen any more.
+- The test could wait forever. If the server did not start, Fabric showed the error in a window and waited for a click. It
+  opens no window now, and the test ends with the message.
+- `.gitignore` left out every folder named `run`, and so the settings of the test server. It is only about the folder at the top now.
+- Two of the seeded bugs were not caught at first: news about a program that arrives before the answer to the player who saved it,
+  and one limit of requests for all players together. The tests check both now. A third one seemed to pass, because the
+  running server had built the format of the packet before the bug was put in. On a server started with it, the test fails as
+  it should.
 
 ## M008: what was built
 
@@ -351,12 +409,21 @@ The client script was a throwaway and is not in the repository.
 - A machine that is meant to have no signal still has a "No signal" alarm at a terminal. It cannot be switched off for
   one device.
 - After a crash, programs continue with the values of the last save, like everything else in the world.
-- The screens have no automatic tests. They were checked by scripts that are not part of the project.
+- The server of `multiplayerTest` logs `No key layers in MapLike[{}]`. Minecraft writes this for every flat world without settings
+  of its own, so it is harmless.
+- For two seconds after a plant was loaded, a terminal shows its named devices as missing. It waits so long before its first search,
+  because the rest of the plant may load later.
+- Only `multiplayerTest` checks the screens, and `build` does not run it. It does not look at how they are drawn.
 - PID settings have to be found by trying. There is no automatic tuning. The graph of a terminal helps, but it
   shows only two minutes.
 - The integral of a PID program keeps growing while its pump is in manual mode, so the level swings after
   the return to automatic.
-- Whoever may build next to one terminal controls the whole plant. Protection mods are not asked for each device.
+- Whoever may build next to one terminal controls the whole plant, except for devices in the spawn protection. Protection
+  mods are not asked for each device.
+- Whoever may build at a cable can send signals through it into the spawn protection.
+- The server and all clients need the same version of the mod.
+- Whenever a setting changes, every open terminal of this plant gets the whole list of devices again, up to 56 kB for
+  1,000 devices with names.
 - A device that is broken or moved by a piston loses its name, limits and manual signal.
 - Alarms cannot be confirmed, make no sound and send no signal.
 - A terminal cannot show or change the values inside a program.
@@ -365,30 +432,31 @@ The client script was a throwaway and is not in the repository.
   That has not been measured.
 - The editor marks only the first mistake. It has no undo, no colors for words, and cannot save a draft
   with a mistake.
-- If someone else changes the program while the editor is open, there is no merging.
-- With 1,000 busy controllers, all signals of the dimension run at about a quarter of the speed.
+- If someone else changes the program while the editor is open, the player has to choose one of the two texts. The other
+  one is lost.
+- With 1,000 busy controllers, all signals of the dimension run at about half of the speed. That is
+  calculated from the measurement with the old limit.
 - Tanks hold only water, and it is lost when the tank is broken.
 - The temperature does not depend on the height of the sensor.
 - A running pump works every tick. That has not been measured with many pumps.
 - A cable joins every signal block next to it, so parallel lines need a space between them.
 - There are no crafting recipes. The blocks come from the creative menu or `/give`.
-- The large factory ran in a real world only in one test without players. The effect on a server with
-  several players is unknown.
+- More than two real clients have never played together. The ten players of the load test are simulated and have no
+  network. Nobody has tested it over the internet.
 - All measurements come from one machine. With 10,000 cables, single ticks of up to 21.8 ms occurred,
   about 100 times the median. The cause is not known.
-- A network of 100,000 cables needs 9 ticks after a change, and 97 ticks when it is loaded at once.
-  All signals of the dimension wait during that time.
-- No client has joined a separate dedicated server yet. The game tests run in a dedicated-server
-  environment, but the full test needs the Minecraft EULA to be accepted by the project owner.
-- The built JAR has not been tried in a normal launcher installation, only through Gradle.
+- A network of 100,000 cables needs about 5 ticks after a change, and about 50 when it is loaded at once. These numbers are
+  calculated from the measurement with the old limit. All signals of the dimension wait during that time.
+- The built JAR runs in a client and a server without the development environment, but both are started by Gradle. It has
+  not been tried in the Minecraft launcher.
 - No licence has been chosen. The metadata says "All-Rights-Reserved" until there is one.
 - There is no CI.
 - Every game launch logs `Class path entries reference missing files`. The entries are output folders
   of source sets without files (resources for `core` and `client`), so it is harmless.
 
-## Before starting M009
+## Before starting M010
 
-- A dedicated server needs the Minecraft EULA to be accepted by the project owner. Without it, M009 can only test with
-  the game test server and with one client in its own world.
-- Decide how players are simulated: several clients on this computer without a login, or real players.
-- Decide how many players and which plant size the mod should support, so that there is something to measure against.
+- M010 measures against the supported size of 10 players and 1,000 devices. [The first results](docs/benchmarks/multiplayer.md)
+  are within all limits.
+- A release needs a licence. The project owner has to choose one.
+- Decide where the mod is published, if at all, and whether it needs crafting recipes before that.

@@ -2,13 +2,24 @@ package dev.signalindustries.gametest;
 
 import dev.signalindustries.block.LevelDeviceBlock;
 import dev.signalindustries.block.SignalDeviceBlock;
+import dev.signalindustries.network.RequestLimit;
 import dev.signalindustries.signal.LevelSignals;
+import io.netty.channel.Channel;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -16,6 +27,9 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** What the game tests share. */
 final class TestWorld {
+    private static final Field CONNECTION = field(ServerCommonPacketListenerImpl.class, Connection.class);
+    private static final Field CHANNEL = field(Connection.class, Channel.class);
+
     /**
      * Chunks around a loaded one stay in memory, and their blocks stay connected. This is the distance to
      * the closest chunk that is really unloaded while a forced one stays.
@@ -70,6 +84,37 @@ final class TestWorld {
         ServerLevel level = helper.getLevel();
         helper.assertTrue(level.areEntitiesLoaded(chunk) && level.getChunkSource().isPositionTicking(chunk),
             "expected block ticks to run at " + pos);
+    }
+
+    /** After this, the server accepts one more request of a player who has sent too many. It measures time and not ticks. */
+    static void waitForNextRequest() {
+        try {
+            Thread.sleep(RequestLimit.INTERVAL);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The packets that the server has sent to a simulated player since the last call, in their order. */
+    static List<Packet<?>> takePackets(ServerPlayer player) {
+        try {
+            EmbeddedChannel channel = (EmbeddedChannel) CHANNEL.get(CONNECTION.get(player.connection));
+            List<Packet<?>> packets = new ArrayList<>();
+            for (Object packet = channel.readOutbound(); packet != null; packet = channel.readOutbound()) {
+                if (packet instanceof Packet<?> known) {
+                    packets.add(known);
+                }
+            }
+            return packets;
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Field field(Class<?> owner, Class<?> type) {
+        Field field = Arrays.stream(owner.getDeclaredFields()).filter(f -> f.getType() == type).findFirst().orElseThrow();
+        field.setAccessible(true);
+        return field;
     }
 
     /** Takes an absolute position. Never loads a chunk. */

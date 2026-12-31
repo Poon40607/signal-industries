@@ -64,6 +64,9 @@ Limits are checked every 10 ticks, as often as sensors measure. An alarm ends on
 by 655, about 1% of the scale, or by a quarter of the range if that is less. New limits have no such margin,
 because the player has just decided what is normal.
 
+The position of a terminal decides in which of the 10 ticks it works (since M009). Terminals that were loaded together would
+otherwise all read their devices in the same tick, see [the measurements](../benchmarks/multiplayer.md).
+
 An alarm of a device that is not loaded goes on. After loading, the device is found again only by the next
 search, so an alarm ends as "removed" only if the device was loaded when the search began, and is loaded but
 not connected when it ends. Without this rule, the same alarm would end and start again after a reload.
@@ -76,7 +79,7 @@ ones only what this player does not know yet. A plant in which nothing changes c
 only while the screen is open.
 
 The two requests of a client follow the rules of [ADR 9](0009-programmable-controller.md): the menu is open, the
-player is near and may build, and there is at most one request every 10 ticks, now counted for all screens
+player is near and may build, and there are not too many requests, now counted for all screens
 together. In addition:
 
 | Check | Reason |
@@ -85,11 +88,12 @@ together. In addition:
 | The numbers are in range and the limits in order | Other parts of the mod rely on it |
 | A name has at most 32 characters while it is read, and control characters are removed | It is saved and sent to other players |
 | The dashboard has room | Its size limits the graphs that are sent |
+| Minecraft lets the player change something at the place of the device (since M009) | The spawn protection would otherwise end at the next terminal, see [ADR 14](0014-several-players.md) |
 
 ## Consequences
 
-- Whoever may build next to one terminal controls the whole plant. Protection mods are asked when a player
-  opens the terminal, and not for each remote device.
+- Whoever may build next to one terminal controls the whole plant, except for devices in the spawn protection. Protection
+  mods are asked when a player opens the terminal, and not for each remote device.
 - Settings are bound to a position. A device that is broken or pushed by a piston loses them.
 - A PID program does not know that its pump is in manual mode, so its integral runs to its limit. The guide says so.
 - The history is sent completely when an alarm starts or ends, about 8 kB with 100 long entries.

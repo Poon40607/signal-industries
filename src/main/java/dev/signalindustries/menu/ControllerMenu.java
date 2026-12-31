@@ -7,13 +7,16 @@ import dev.signalindustries.core.plc.Program;
 import dev.signalindustries.core.plc.ProgramError;
 import dev.signalindustries.core.plc.ProgramException;
 import dev.signalindustries.core.plc.ProgramRun;
+import dev.signalindustries.network.ProgramPayload;
 import dev.signalindustries.registry.ModBlocks;
 import dev.signalindustries.registry.ModMenus;
 import java.util.List;
 import java.util.Optional;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -26,16 +29,16 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Connects the screen of a controller with the block on the server.
  *
- * <p>The text is sent once, when the screen opens. Everything that changes while it is open is a
- * number, which vanilla sends to this player only and only when it changes.
+ * <p>The text is sent when the screen opens and whenever someone has changed it, see {@link ProgramPayload}.
+ * Everything else that changes is a number, which vanilla sends to this player only and only when it changes.
  */
 public final class ControllerMenu extends AbstractContainerMenu {
-    /** What the client learns when the screen opens. */
-    public record Opening(String source, int revision) {
-        public static final StreamCodec<RegistryFriendlyByteBuf, Opening> CODEC = StreamCodec.composite(
-            ByteBufCodecs.stringUtf8(Program.MAX_LENGTH), Opening::source,
-            ByteBufCodecs.VAR_INT, Opening::revision,
-            Opening::new);
+    /** @param revision another number than for the version before, even if the text is the same */
+    public record Version(String source, int revision) {
+        public static final StreamCodec<RegistryFriendlyByteBuf, Version> CODEC = StreamCodec.composite(
+            ByteBufCodecs.stringUtf8(Program.MAX_LENGTH), Version::source,
+            ByteBufCodecs.VAR_INT, Version::revision,
+            Version::new);
     }
 
     /** The server's answer to a new program. */
@@ -44,64 +47,69 @@ public final class ControllerMenu extends AbstractContainerMenu {
         ACCEPTED,
         /** The text has a mistake. This mod's screen does not send such a text. */
         INVALID,
-        /** Someone else has changed the program since this player opened the screen. */
+        /** Someone else has changed the program, and this player did not know it yet. */
         OUTDATED,
         TOO_FAST
     }
 
     private static final int STATUS = 0;
-    private static final int REVISION = 1;
-    private static final int REPLY = 2;
-    private static final int FAULT = 3;
-    private static final int FAULT_LINE = 4;
-    private static final int FAULT_COLUMN = 5;
+    private static final int REPLY = 1;
+    private static final int FAULT = 2;
+    private static final int FAULT_LINE = 3;
+    private static final int FAULT_COLUMN = 4;
     /** One bit for each channel that has no signal. */
-    private static final int SILENT_CHANNELS = 6;
+    private static final int SILENT_CHANNELS = 5;
     /** One value for each channel. */
-    private static final int SIGNALS = 7;
+    private static final int SIGNALS = 6;
     private static final int DATA_COUNT = SIGNALS + Channels.NAMES.size();
 
     /** Null on the client. */
     @Nullable
     private final ControllerBlockEntity controller;
+    @Nullable
+    private final ServerPlayer player;
     private final ContainerLevelAccess access;
     private final ContainerData data;
-    private final Opening opening;
+    /** On the client, what the server has sent last. On the server, what the client knows. */
+    private Version program;
     /** Counts the replies as well, so that the client notices the same reply twice. */
     private int replies;
     private Reply lastReply = Reply.NONE;
 
     /** On the server. */
-    public ControllerMenu(int containerId, ControllerBlockEntity controller) {
+    public ControllerMenu(int containerId, ControllerBlockEntity controller, ServerPlayer player) {
         super(ModMenus.CONTROLLER, containerId);
         this.controller = controller;
+        this.player = player;
         this.access = ContainerLevelAccess.create(controller.getLevel(), controller.getBlockPos());
-        this.opening = new Opening(controller.source(), controller.revision());
+        this.program = controller.version();
         this.data = new ServerData(controller);
         addDataSlots(data);
     }
 
     /** On the client. */
-    public ControllerMenu(int containerId, Inventory inventory, Opening opening) {
+    public ControllerMenu(int containerId, Inventory inventory, Version program) {
         super(ModMenus.CONTROLLER, containerId);
         this.controller = null;
+        this.player = null;
         this.access = ContainerLevelAccess.NULL;
-        this.opening = opening;
+        this.program = program;
         this.data = new SimpleContainerData(DATA_COUNT);
-        data.set(REVISION, opening.revision);
         addDataSlots(data);
     }
 
-    public Opening opening() {
-        return opening;
+    /** The program that the controller has. On the client, as far as it knows. */
+    public Version program() {
+        return program;
+    }
+
+    /** On the client. */
+    public void receive(Version newProgram) {
+        program = newProgram;
     }
 
     public ControllerBlock.Status status() {
         return ControllerBlock.Status.values()[data.get(STATUS)];
-    }
-
-    public int revision() {
-        return data.get(REVISION);
     }
 
     public Reply reply() {
@@ -133,6 +141,8 @@ public final class ControllerMenu extends AbstractContainerMenu {
 
     /**
      * Handles a new program from the player who has this menu open. The caller has checked the player.
+     *
+     * @param revision of the program that this one replaces
      */
     public void apply(int revision, String source) {
         if (controller == null) {
@@ -152,6 +162,24 @@ public final class ControllerMenu extends AbstractContainerMenu {
         }
         controller.setSource(source);
         reply(Reply.ACCEPTED);
+    }
+
+    /** Runs every tick on the server. The client learns the reply to its own program before the program. */
+    @Override
+    public void broadcastChanges() {
+        super.broadcastChanges();
+        if (player != null) {
+            nextProgram().ifPresent(newProgram -> ServerPlayNetworking.send(player, new ProgramPayload(containerId, newProgram)));
+        }
+    }
+
+    /** The program, if the client does not know it yet. Assumes that the client receives it. */
+    public Optional<Version> nextProgram() {
+        if (program.revision == controller.revision()) {
+            return Optional.empty();
+        }
+        program = controller.version();
+        return Optional.of(program);
     }
 
     public void reply(Reply reply) {
@@ -187,7 +215,6 @@ public final class ControllerMenu extends AbstractContainerMenu {
             Optional<ProgramError> fault = Optional.ofNullable(controller.run()).flatMap(ProgramRun::fault);
             return switch (index) {
                 case STATUS -> controller.status().ordinal();
-                case REVISION -> controller.revision();
                 case REPLY -> replies * Reply.values().length + lastReply.ordinal();
                 case FAULT -> fault.map(error -> error.kind().ordinal() + 1).orElse(0);
                 case FAULT_LINE -> fault.map(ProgramError::line).orElse(0);

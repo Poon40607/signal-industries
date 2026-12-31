@@ -7,6 +7,7 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.Util;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import org.jetbrains.annotations.Nullable;
@@ -16,11 +17,14 @@ import org.jetbrains.annotations.Nullable;
  * menu, whatever the screen allows. See docs/adr/0009-programmable-controller.md.
  */
 public final class ModNetworking {
-    /** In ticks, for all kinds of requests together. */
-    public static final int REQUEST_INTERVAL = 10;
+    /**
+     * In ticks of the client, after which a screen allows the next request. Longer than {@link RequestLimit#INTERVAL},
+     * so that the server never refuses what a screen allows.
+     */
+    public static final int TICKS_BETWEEN_REQUESTS = 15;
 
-    /** The tick of each player's last request. Players who left disappear from it by themselves. */
-    private static final Map<ServerPlayer, Integer> LAST_REQUESTS = new WeakHashMap<>();
+    /** For all kinds of requests together. Players who left disappear from it by themselves. */
+    private static final Map<ServerPlayer, RequestLimit> LIMITS = new WeakHashMap<>();
 
     private ModNetworking() {
     }
@@ -31,6 +35,8 @@ public final class ModNetworking {
         PayloadTypeRegistry.playC2S().register(ManualSignalPayload.TYPE, ManualSignalPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ForgetDevicePayload.TYPE, ForgetDevicePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(TerminalUpdatePayload.TYPE, TerminalUpdatePayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(ProgramPayload.TYPE, ProgramPayload.CODEC);
+        ProtocolPayload.initialize();
         ServerPlayNetworking.registerGlobalReceiver(ApplyProgramPayload.TYPE,
             (payload, context) -> receive(payload, context.player()));
         ServerPlayNetworking.registerGlobalReceiver(ConfigureDevicePayload.TYPE,
@@ -56,8 +62,7 @@ public final class ModNetworking {
 
     /** Runs on the server thread. */
     public static void receive(ConfigureDevicePayload payload, ServerPlayer player) {
-        receive(player, payload.containerId(), menu -> menu.configure(payload.device(), payload.name(), payload.low(),
-            payload.high(), payload.lossReaction(), payload.onDashboard()));
+        receive(player, payload.containerId(), menu -> menu.configure(payload.device(), payload.change()));
     }
 
     /** Runs on the server thread. */
@@ -90,14 +95,7 @@ public final class ModNetworking {
         return type.isInstance(menu) && menu.containerId == containerId && menu.stillValid(player) ? type.cast(menu) : null;
     }
 
-    /** Remembers the request if it is not. */
     private static boolean isTooFast(ServerPlayer player) {
-        int now = player.server.getTickCount();
-        Integer last = LAST_REQUESTS.get(player);
-        if (last != null && now - last < REQUEST_INTERVAL) {
-            return true;
-        }
-        LAST_REQUESTS.put(player, now);
-        return false;
+        return !LIMITS.computeIfAbsent(player, key -> new RequestLimit()).allows(Util.getMillis());
     }
 }

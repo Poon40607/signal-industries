@@ -3,7 +3,7 @@
 build/
 
 # Development game directories (worlds, logs, eula.txt)
-run/
+/run/
 
 # Datagen change-detection cache; the generated files themselves are committed
 src/main/generated/.cache/

@@ -73,8 +73,17 @@ public final class TerminalBlock extends HorizontalDirectionalBlock implements S
             if (alarm != state.getValue(ALARM)) {
                 level.setBlock(pos, state.setValue(ALARM, alarm), Block.UPDATE_CLIENTS);
             }
-            level.scheduleTick(pos, this, TerminalBlockEntity.SAMPLE_TICKS);
+            level.scheduleTick(pos, this, ticksUntilNextSample(level, pos));
         }
+    }
+
+    /**
+     * Always {@link TerminalBlockEntity#SAMPLE_TICKS}, except for the first time. Each terminal can have 1,000 devices, and
+     * those that were loaded together would otherwise read them all in the same tick for as long as they exist.
+     */
+    private static int ticksUntilNextSample(ServerLevel level, BlockPos pos) {
+        int turn = pos.getX() + pos.getY() + pos.getZ();
+        return TerminalBlockEntity.SAMPLE_TICKS - (int) Math.floorMod(level.getGameTime() + turn, (long) TerminalBlockEntity.SAMPLE_TICKS);
     }
 
     /** Adventure-mode players may not open it, because they may not control machines. */

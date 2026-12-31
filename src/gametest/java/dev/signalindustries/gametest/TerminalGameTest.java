@@ -6,7 +6,9 @@ import static dev.signalindustries.gametest.TestWorld.assertTicking;
 import static dev.signalindustries.gametest.TestWorld.device;
 import static dev.signalindustries.gametest.TestWorld.forceChunks;
 import static dev.signalindustries.gametest.TestWorld.remoteChunk;
+import static dev.signalindustries.gametest.TestWorld.waitForNextRequest;
 
+import dev.signalindustries.SignalIndustries;
 import dev.signalindustries.block.ControllerBlockEntity;
 import dev.signalindustries.block.FluidTankBlockEntity;
 import dev.signalindustries.block.LevelDeviceBlock;
@@ -31,13 +33,17 @@ import dev.signalindustries.network.ManualSignalPayload;
 import dev.signalindustries.network.ModNetworking;
 import dev.signalindustries.network.TerminalUpdatePayload;
 import dev.signalindustries.registry.ModBlocks;
+import dev.signalindustries.signal.DeviceChange;
 import dev.signalindustries.signal.DeviceSettings;
 import dev.signalindustries.signal.LevelSignals;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
@@ -58,6 +64,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
@@ -136,6 +143,34 @@ public final class TerminalGameTest implements FabricGameTest {
         int before = signals.changes();
         helper.setBlock(pos, state);
         helper.assertValueEqual(signals.changes() != before, expected, "change by " + state);
+    }
+
+    /** Each of them can have 1,000 devices, so they must not all read them in the same tick. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void terminalsBuiltTogetherTakeTurns(GameTestHelper helper) {
+        List<BlockPos> terminals = IntStream.range(0, 6).mapToObj(TANK::east).toList();
+        terminals.forEach(pos -> helper.setBlock(pos, ModBlocks.SCADA_TERMINAL));
+        int[] samples = new int[terminals.size()];
+        long[] lastSample = new long[terminals.size()];
+        helper.startSequence()
+            .thenIdle(SAMPLE_TICKS)
+            .thenExecuteFor(4 * TerminalBlockEntity.SAMPLE_TICKS, () -> {
+                int now = 0;
+                for (int i = 0; i < samples.length; i++) {
+                    int number = ((TerminalBlockEntity) helper.getBlockEntity(terminals.get(i))).sampleNumber();
+                    if (samples[i] != 0 && samples[i] != number) {
+                        now++;
+                        if (lastSample[i] != 0) {
+                            helper.assertValueEqual(helper.getTick() - lastSample[i], (long) TerminalBlockEntity.SAMPLE_TICKS, "ticks between two samples");
+                        }
+                        lastSample[i] = helper.getTick();
+                    }
+                    samples[i] = number;
+                }
+                helper.assertTrue(now <= 1, now + " terminals have read their devices in the same tick");
+            })
+            .thenExecute(() -> helper.assertTrue(LongStream.of(lastSample).allMatch(tick -> tick != 0), "a terminal has stopped"))
+            .thenSucceed();
     }
 
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
@@ -778,37 +813,46 @@ public final class TerminalGameTest implements FabricGameTest {
         long tank = at(helper, TANK);
         long pump = at(helper, PUMP);
         DeviceSettings expected = new DeviceSettings("Main tank", new AlarmLimits(5, 70), LossReaction.KEEP, null);
-        ConfigureDevicePayload valid = new ConfigureDevicePayload(id, tank, "  Main tank ", 5, 70, LossReaction.KEEP, true);
+        ConfigureDevicePayload valid = new ConfigureDevicePayload(id, tank, change("  Main tank ", 5, 70, LossReaction.KEEP, true));
 
         helper.startSequence()
             .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
             .thenExecute(() -> {
-                ModNetworking.receive(new ConfigureDevicePayload(id + 1, tank, "x", 0, 65_535, LossReaction.OFF, true), player);
+                ModNetworking.receive(new ConfigureDevicePayload(id + 1, tank, change("x", 1, 2, LossReaction.FULL, true)), player);
                 ModNetworking.receive(new ManualSignalPayload(id + 1, tank, 7), player);
+                ModNetworking.receive(new ForgetDevicePayload(id + 1, tank), player);
                 assertSettings(helper, menu, TANK, DeviceSettings.DEFAULT, Reply.NONE);
                 ModNetworking.receive(valid, player);
                 assertSettings(helper, menu, TANK, expected, Reply.ACCEPTED);
                 helper.assertValueEqual(terminal(helper).dashboard(), List.of(tank), "dashboard");
                 ModNetworking.receive(new ManualSignalPayload(id, tank, 7), player);
-                assertSettings(helper, menu, TANK, expected, Reply.TOO_FAST);
-                ModNetworking.receive(new ConfigureDevicePayload(id, tank, "x", 0, 65_535, LossReaction.OFF, true), player);
-                assertSettings(helper, menu, TANK, expected, Reply.TOO_FAST);
+                assertSettings(helper, menu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.ACCEPTED);
+                // Other settings do not switch off the manual signal.
+                ModNetworking.receive(valid, player);
+                assertSettings(helper, menu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.ACCEPTED);
+                // All kinds of requests share the limit.
+                ModNetworking.receive(new ManualSignalPayload(id, tank, 8), player);
+                assertSettings(helper, menu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.TOO_FAST);
+                ModNetworking.receive(new ConfigureDevicePayload(id, tank, change("x", 1, 2, LossReaction.FULL, true)), player);
+                assertSettings(helper, menu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.TOO_FAST);
+                // Another player does not have to wait for that.
+                ServerPlayer other = playerAt(helper, TERMINAL.above());
+                helper.useBlock(TERMINAL, other);
+                TerminalMenu otherMenu = (TerminalMenu) other.containerMenu;
+                ModNetworking.receive(new ConfigureDevicePayload(otherMenu.containerId, tank, valid.change()), other);
+                assertSettings(helper, otherMenu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.ACCEPTED);
+                other.server.getPlayerList().remove(other);
+                waitForNextRequest();
+                ModNetworking.receive(new ManualSignalPayload(id, tank, ManualSignalPayload.AUTOMATIC), player);
+                assertSettings(helper, menu, TANK, expected, Reply.ACCEPTED);
+                waitForNextRequest();
+                ModNetworking.receive(new ForgetDevicePayload(id, tank), player);
+                assertSettings(helper, menu, TANK, expected, Reply.CONNECTED);
             })
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> ModNetworking.receive(new ManualSignalPayload(id, tank, 7), player))
-            .thenExecute(() -> assertSettings(helper, menu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.ACCEPTED))
-            // Other settings do not switch off the manual signal.
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> ModNetworking.receive(valid, player))
-            .thenExecute(() -> assertSettings(helper, menu, TANK, expected.withManualSignal(new AnalogSignal(7)), Reply.ACCEPTED))
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
-            .thenExecute(() -> ModNetworking.receive(new ManualSignalPayload(id, tank, ManualSignalPayload.AUTOMATIC), player))
-            .thenExecute(() -> assertSettings(helper, menu, TANK, expected, Reply.ACCEPTED))
-            .thenIdle(ModNetworking.REQUEST_INTERVAL)
             .thenExecute(() -> {
                 // The checks of the numbers and devices, without the limit for the frequency.
                 for (int[] limits : new int[][] {{-1, 5}, {5, 65_536}, {5, 5}, {6, 5}, {Integer.MIN_VALUE, Integer.MAX_VALUE}}) {
-                    menu.configure(tank, "x", limits[0], limits[1], LossReaction.OFF, false);
+                    menu.configure(tank, change("x", limits[0], limits[1], LossReaction.OFF, false));
                     assertSettings(helper, menu, TANK, expected, Reply.INVALID);
                 }
                 for (int signal : new int[] {-2, 65_536, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
@@ -817,7 +861,7 @@ public final class TerminalGameTest implements FabricGameTest {
                 }
                 // These devices exist, or could exist, but this terminal has no connection to them.
                 for (BlockPos other : List.of(SUPPLY, TANK_CABLE, TERMINAL, TANK.above(5))) {
-                    menu.configure(at(helper, other), "x", 1, 2, LossReaction.OFF, true);
+                    menu.configure(at(helper, other), change("x", 1, 2, LossReaction.OFF, true));
                     assertSettings(helper, menu, other, DeviceSettings.DEFAULT, Reply.NOT_CONNECTED);
                     menu.setManualSignal(at(helper, other), 5);
                     assertSettings(helper, menu, other, DeviceSettings.DEFAULT, Reply.NOT_CONNECTED);
@@ -825,10 +869,6 @@ public final class TerminalGameTest implements FabricGameTest {
                 // A controller has no signal that could be replaced.
                 menu.setManualSignal(at(helper, CONTROLLER), 5);
                 assertSettings(helper, menu, CONTROLLER, DeviceSettings.DEFAULT, Reply.NOT_CONNECTED);
-                ModNetworking.receive(new ForgetDevicePayload(id + 1, tank), player);
-                assertSettings(helper, menu, TANK, expected, Reply.NOT_CONNECTED);
-                ModNetworking.receive(new ForgetDevicePayload(id, tank), player);
-                assertSettings(helper, menu, TANK, expected, Reply.CONNECTED);
                 menu.forget(at(helper, TANK.above(5)));
                 assertSettings(helper, menu, TANK, expected, Reply.NOT_CONNECTED);
                 helper.assertValueEqual(terminal(helper).dashboard(), List.of(tank), "dashboard");
@@ -855,6 +895,104 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenSucceed();
     }
 
+    /** Two players have the same terminal open, and each one changes something else, in every order. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
+    public void changesOfTwoPlayersDoNotUndoEachOther(GameTestHelper helper) {
+        placePlant(helper, FULL_POWER);
+        TerminalMenu alice = new TerminalMenu(1, terminal(helper), null);
+        TerminalMenu bob = new TerminalMenu(2, terminal(helper), null);
+        LevelSignals signals = LevelSignals.of(helper.getLevel());
+        long pump = at(helper, PUMP);
+        DeviceSettings start = new DeviceSettings("Old", new AlarmLimits(10, 20), LossReaction.OFF, new AnalogSignal(3));
+        DeviceSettings end = new DeviceSettings("New", new AlarmLimits(15, 30), LossReaction.KEEP, new AnalogSignal(3));
+        List<DeviceChange> changes = List.of(change("New", null, null, null, null), change(null, 15, null, null, null),
+            change(null, null, 30, null, null), change(null, null, null, LossReaction.KEEP, null), change(null, null, null, null, true));
+        helper.startSequence()
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
+            .thenExecute(() -> {
+                for (int a = 0; a < changes.size(); a++) {
+                    for (int b = 0; b < changes.size(); b++) {
+                        signals.configure(pump, start);
+                        terminal(helper).setOnDashboard(pump, false);
+                        alice.configure(pump, changes.get(a));
+                        bob.configure(pump, changes.get(b));
+                        List<Integer> done = List.of(a, b);
+                        String who = "after the changes " + done + ": ";
+                        DeviceSettings now = signals.settings(pump);
+                        helper.assertValueEqual(bob.reply(), Reply.ACCEPTED, who + "reply");
+                        helper.assertValueEqual(now.name(), done.contains(0) ? end.name() : start.name(), who + "name");
+                        helper.assertValueEqual(now.limits().low(), done.contains(1) ? 15 : 10, who + "lower limit");
+                        helper.assertValueEqual(now.limits().high(), done.contains(2) ? 30 : 20, who + "upper limit");
+                        helper.assertValueEqual(now.lossReaction(), done.contains(3) ? end.lossReaction() : start.lossReaction(), who + "reaction");
+                        helper.assertValueEqual(now.manualSignal(), start.manualSignal(), who + "manual signal");
+                        helper.assertValueEqual(terminal(helper).dashboard().contains(pump), done.contains(4), who + "dashboard");
+                    }
+                }
+                // The last one counts if both change the same.
+                alice.configure(pump, change("Alice", null, null, null, null));
+                bob.configure(pump, change("Bob", null, null, null, null));
+                helper.assertValueEqual(signals.settings(pump).name(), "Bob", "name");
+                // Each of these limits is possible with the old one, but not both together.
+                signals.configure(pump, start);
+                alice.configure(pump, change(null, 19, null, null, null));
+                bob.configure(pump, change("Never", null, 15, null, true));
+                assertSettings(helper, bob, PUMP, new DeviceSettings("Old", new AlarmLimits(19, 20), LossReaction.OFF, new AnalogSignal(3)),
+                    Reply.INVALID);
+                bob.configure(pump, DeviceChange.NOTHING);
+                assertSettings(helper, bob, PUMP, new DeviceSettings("Old", new AlarmLimits(19, 20), LossReaction.OFF, new AnalogSignal(3)),
+                    Reply.ACCEPTED);
+            })
+            .thenSucceed();
+    }
+
+    /**
+     * A terminal can stand outside of a protected area and be connected with devices inside. There is no spawn protection
+     * on the test server, but Minecraft answers the same question for places behind the world border.
+     */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
+    public void playersCannotControlWhatIsProtectedFromThem(GameTestHelper helper) {
+        placePlant(helper, FULL_POWER);
+        ServerPlayer player = playerAt(helper, TERMINAL.above());
+        TerminalMenu menu = new TerminalMenu(1, terminal(helper), player);
+        TerminalMenu watcher = new TerminalMenu(2, terminal(helper), null);
+        long pump = at(helper, PUMP);
+        helper.startSequence()
+            .thenWaitUntil(() -> assertDevices(helper, CONTROLLER, TANK, PUMP))
+            .thenExecute(() -> {
+                WorldBorder border = helper.getLevel().getWorldBorder();
+                WorldBorder.Settings before = border.createSettings();
+                BlockPos terminal = helper.absolutePos(TERMINAL);
+                // Other tests run at the same time, so the border has to be back before the end of the tick.
+                border.setCenter(terminal.getX() + 0.5, terminal.getZ() + 0.5);
+                border.setSize(3);
+                try {
+                    helper.assertFalse(helper.getLevel().mayInteract(player, helper.absolutePos(PUMP)), "the pump is not protected");
+                    for (DeviceChange change : List.of(change("x", null, null, null, null), change(null, 1, null, null, null),
+                            change(null, null, 1, null, null), change(null, null, null, LossReaction.FULL, null),
+                            change("x", 1, 2, LossReaction.FULL, true))) {
+                        menu.configure(pump, change);
+                        assertSettings(helper, menu, PUMP, DeviceSettings.DEFAULT, Reply.PROTECTED);
+                    }
+                    for (int signal : new int[] {0, 65_535, ManualSignalPayload.AUTOMATIC}) {
+                        menu.setManualSignal(pump, signal);
+                        assertSettings(helper, menu, PUMP, DeviceSettings.DEFAULT, Reply.PROTECTED);
+                    }
+                    helper.assertValueEqual(terminal(helper).dashboard(), List.of(), "dashboard");
+                    // The dashboard belongs to the terminal, which the player may use.
+                    menu.configure(pump, change(null, null, null, null, true));
+                    assertSettings(helper, menu, PUMP, DeviceSettings.DEFAULT, Reply.ACCEPTED);
+                    helper.assertValueEqual(terminal(helper).dashboard(), List.of(pump), "dashboard");
+                    helper.assertTrue(watcher.nextUpdate().isPresent(), "the protected device cannot be seen");
+                } finally {
+                    border.applySettings(before);
+                }
+                menu.configure(pump, change("x", null, null, null, null));
+                helper.assertValueEqual(menu.reply(), Reply.ACCEPTED, "reply without the protection");
+                player.server.getPlayerList().remove(player);
+            })
+            .thenSucceed();
+    }
+
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 300)
     public void theDashboardHasALimitedSize(GameTestHelper helper) {
         helper.setBlock(TERMINAL, ModBlocks.SCADA_TERMINAL);
@@ -867,20 +1005,20 @@ public final class TerminalGameTest implements FabricGameTest {
             .thenWaitUntil(() -> helper.assertValueEqual(terminal(helper).devices().size(), devices.size(), "devices"))
             .thenExecute(() -> {
                 for (int i = 0; i < devices.size(); i++) {
-                    menu.configure(at(helper, devices.get(i)), "Sensor " + i, 0, 65_535, LossReaction.OFF, true);
+                    menu.configure(at(helper, devices.get(i)), change("Sensor " + i, 0, 65_535, LossReaction.OFF, true));
                     helper.assertValueEqual(menu.reply(), i < TerminalBlockEntity.MAX_DASHBOARD_SIZE ? Reply.ACCEPTED
                         : Reply.DASHBOARD_FULL, "reply for device " + i);
                 }
                 helper.assertValueEqual(terminal(helper).dashboard(), devices.stream()
                     .limit(TerminalBlockEntity.MAX_DASHBOARD_SIZE).map(pos -> at(helper, pos)).toList(), "dashboard");
-                menu.configure(at(helper, devices.getFirst()), "", 0, 65_535, LossReaction.OFF, false);
+                menu.configure(at(helper, devices.getFirst()), change("", 0, 65_535, LossReaction.OFF, false));
                 helper.assertValueEqual(terminal(helper).dashboard().size(), TerminalBlockEntity.MAX_DASHBOARD_SIZE - 1, "size");
             })
             // Players can still take a device off the dashboard after it is gone.
             .thenExecute(() -> helper.setBlock(devices.getLast(), Blocks.AIR))
             .thenExecute(() -> terminal(helper).setOnDashboard(at(helper, devices.getLast()), true))
             .thenExecute(() -> {
-                menu.configure(at(helper, devices.getLast()), "", 0, 65_535, LossReaction.OFF, true);
+                menu.configure(at(helper, devices.getLast()), change("", 0, 65_535, LossReaction.OFF, true));
                 helper.assertValueEqual(menu.reply(), Reply.NOT_CONNECTED, "reply");
             })
             .thenIdle(UPDATE_TICKS)
@@ -916,14 +1054,17 @@ public final class TerminalGameTest implements FabricGameTest {
     /** Thai letters take three bytes each. */
     @GameTest(template = EMPTY_STRUCTURE)
     public void namesAreLimitedWhileReadingARequest(GameTestHelper helper) {
-        ConfigureDevicePayload longest = new ConfigureDevicePayload(3, Long.MIN_VALUE,
-            "ก".repeat(DeviceSettings.MAX_NAME_LENGTH), 5, 6, LossReaction.KEEP, true);
+        DeviceChange longest = change("ก".repeat(DeviceSettings.MAX_NAME_LENGTH), 5, 6, LossReaction.KEEP, true);
         RegistryFriendlyByteBuf buffer = buffer(helper);
-        ConfigureDevicePayload.CODEC.encode(buffer, longest);
-        helper.assertValueEqual(ConfigureDevicePayload.CODEC.decode(buffer), longest, "request");
+        for (DeviceChange change : List.of(longest, DeviceChange.NOTHING)) {
+            ConfigureDevicePayload request = new ConfigureDevicePayload(3, Long.MIN_VALUE, change);
+            ConfigureDevicePayload.CODEC.encode(buffer, request);
+            helper.assertValueEqual(ConfigureDevicePayload.CODEC.decode(buffer), request, "request");
+        }
         buffer.clear();
         buffer.writeVarInt(3);
         buffer.writeVarLong(5);
+        buffer.writeBoolean(true);
         buffer.writeUtf("x".repeat(DeviceSettings.MAX_NAME_LENGTH + 1));
         try {
             ConfigureDevicePayload.CODEC.decode(buffer);
@@ -935,16 +1076,51 @@ public final class TerminalGameTest implements FabricGameTest {
     }
 
     /** This mod's screen sends only known ones. The others become the safe one. */
+    /** Minecraft disconnects a player for whom a packet is too large. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void theLargestUpdateIsSmallEnough(GameTestHelper helper) {
+        // Such numbers take the most space.
+        long pos = new BlockPos(-30_000_000, -60, -30_000_000).asLong();
+        String name = "ก".repeat(DeviceSettings.MAX_NAME_LENGTH);
+        BlockState type = ModBlocks.WATER_PUMP.defaultBlockState().setValue(SignalDeviceBlock.CHANNEL, DyeColor.BLACK).setValue(WaterPumpBlock.FACING, Direction.DOWN);
+        List<TerminalUpdatePayload.Device> devices = Collections.nCopies(TerminalBlockEntity.MAX_LIST_SIZE,
+            new TerminalUpdatePayload.Device(pos, type, name, 65_534, 65_535, LossReaction.KEEP));
+        List<TerminalUpdatePayload.Change> changes = IntStream.range(0, devices.size())
+            .mapToObj(i -> new TerminalUpdatePayload.Change(i, new Reading(65_535, Status.WAITING, Alarm.NO_SIGNAL, true, 65_535))).toList();
+        AlarmHistory.Entry alarm = new AlarmHistory.Entry(pos, "x".repeat(TerminalBlockEntity.MAX_TYPE_LENGTH), name, Alarm.NO_SIGNAL,
+            65_535, Long.MAX_VALUE, AlarmHistory.Entry.ACTIVE);
+        TerminalUpdatePayload update = new TerminalUpdatePayload(100,
+            Optional.of(new TerminalUpdatePayload.Plant(false, true, devices, TerminalBlockEntity.MAX_DEVICES,
+                Collections.nCopies(TerminalBlockEntity.MAX_DASHBOARD_SIZE, pos))),
+            Optional.of(Collections.nCopies(TerminalBlockEntity.MAX_DASHBOARD_SIZE, Collections.nCopies(Trend.LENGTH, 65_535))),
+            Optional.of(new TerminalUpdatePayload.Alarms(devices.size(), Collections.nCopies(AlarmHistory.MAX_ENTRIES, alarm))),
+            Optional.of(new TerminalUpdatePayload.Samples(false, changes)));
+        transfer(helper, update);
+        RegistryFriendlyByteBuf buffer = buffer(helper);
+        TerminalUpdatePayload.CODEC.encode(buffer, update);
+        // Minecraft allows 1 MiB.
+        helper.assertTrue(buffer.readableBytes() < 512 * 1024, "an update with " + buffer.readableBytes() + " bytes");
+        SignalIndustries.LOGGER.info("The largest update of a terminal has {} bytes", buffer.readableBytes());
+        helper.succeed();
+    }
+
     @GameTest(template = EMPTY_STRUCTURE)
     public void anUnknownReactionInARequestSwitchesOff(GameTestHelper helper) {
         for (int reaction : new int[] {-1, LossReaction.values().length, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
             RegistryFriendlyByteBuf buffer = buffer(helper);
-            buffer.writeVarInt(3).writeVarLong(5).writeUtf("x");
-            buffer.writeVarInt(5).writeVarInt(6).writeVarInt(reaction).writeBoolean(true);
+            buffer.writeVarInt(3).writeVarLong(5).writeBoolean(false).writeBoolean(false).writeBoolean(false);
+            buffer.writeBoolean(true);
+            buffer.writeVarInt(reaction).writeBoolean(false);
             helper.assertValueEqual(ConfigureDevicePayload.CODEC.decode(buffer),
-                new ConfigureDevicePayload(3, 5, "x", 5, 6, LossReaction.OFF, true), "request with " + reaction);
+                new ConfigureDevicePayload(3, 5, change(null, null, null, LossReaction.OFF, null)), "request with " + reaction);
         }
         helper.succeed();
+    }
+
+    /** Null for everything that stays as it is. */
+    private static DeviceChange change(String name, Integer low, Integer high, LossReaction lossReaction, Boolean onDashboard) {
+        return new DeviceChange(Optional.ofNullable(name), Optional.ofNullable(low), Optional.ofNullable(high),
+            Optional.ofNullable(lossReaction), Optional.ofNullable(onDashboard));
     }
 
     private static void placePlant(GameTestHelper helper, String program) {

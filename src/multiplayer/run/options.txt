@@ -1,0 +1,12 @@
+version:3955
+pauseOnLostFocus:false
+skipMultiplayerWarning:true
+joinedFirstServer:true
+onboardAccessibility:false
+tutorialStep:none
+guiScale:2
+renderDistance:6
+simulationDistance:5
+maxFps:30
+enableVsync:false
+soundCategory_master:0.0

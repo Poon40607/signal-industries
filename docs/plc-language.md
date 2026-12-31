@@ -33,6 +33,9 @@ Then it starts again. Variables, timers and counters keep their values in betwee
 - A new program waits until all its inputs have a signal, and sends 0 until then. After one second without a
   signal, it [pauses](#when-a-signal-is-missing).
 - Everything starts from the beginning when you save the program.
+- If someone else saves the program while you have it open, you see the new version at once. If you have already typed
+  something, you choose: "Load Their Version" throws your text away, and "Overwrite" throws theirs away. Copy a text
+  first if you want to keep both.
 - When the chunk is loaded again, the program goes on where it was, with all its values.
 
 ## Signals

@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class SignalBenchmark {
     /** The limit that the mod uses in a world, see LevelSignals. */
-    private static final int WORK_PER_TICK = 10_000;
+    private static final int WORK_PER_TICK = 20_000;
     private static final int[] CABLES = {1_000, 10_000, 100_000};
     private static final int CABLES_PER_DEVICE = 20;
 
